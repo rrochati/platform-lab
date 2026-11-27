@@ -1,0 +1,9 @@
+# Headless service, required by the StatefulSet
+apiVersion: v1
+kind: Service
+metadata:
+  name: pyapp
+spec:
+  clusterIP: None
+  selector:
+    app: pyapp
