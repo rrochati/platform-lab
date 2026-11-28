@@ -1,6 +1,8 @@
 # Cluster-wide default StorageClass (platform config, not an app).
 # EKS no longer ships a default StorageClass on new clusters.
 resource "kubernetes_storage_class_v1" "gp3" {
+  count = var.enable_ebs_csi ? 1 : 0
+
   metadata {
     name = "gp3"
     annotations = {

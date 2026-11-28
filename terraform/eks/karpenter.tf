@@ -7,6 +7,7 @@
 module "karpenter" {
   source  = "terraform-aws-modules/eks/aws//modules/karpenter"
   version = "~> 21.0"
+  count   = var.enable_karpenter ? 1 : 0
 
   cluster_name = module.eks.cluster_name
 
@@ -24,6 +25,8 @@ module "karpenter" {
 }
 
 resource "helm_release" "karpenter" {
+  count = var.enable_karpenter ? 1 : 0
+
   name       = "karpenter"
   namespace  = "kube-system"
   repository = "oci://public.ecr.aws/karpenter"
@@ -34,10 +37,10 @@ resource "helm_release" "karpenter" {
   values = [yamlencode({
     settings = {
       clusterName       = module.eks.cluster_name
-      interruptionQueue = module.karpenter.queue_name
+      interruptionQueue = module.karpenter[0].queue_name
     }
     serviceAccount = {
-      name = module.karpenter.service_account
+      name = module.karpenter[0].service_account
     }
     # Single replica is enough for a lab; run it on the system node group
     replicas     = 1
@@ -61,6 +64,8 @@ resource "helm_release" "karpenter" {
 # NodePool + EC2NodeClass, packaged as a local chart so their CRDs (installed
 # by the Karpenter chart above) don't have to exist at plan time.
 resource "helm_release" "karpenter_resources" {
+  count = var.enable_karpenter ? 1 : 0
+
   name      = "karpenter-resources"
   namespace = "kube-system"
   chart     = "${path.module}/charts/karpenter-resources"
@@ -68,7 +73,7 @@ resource "helm_release" "karpenter_resources" {
 
   values = [yamlencode({
     clusterName    = module.eks.cluster_name
-    nodeRoleName   = module.karpenter.node_iam_role_name
+    nodeRoleName   = module.karpenter[0].node_iam_role_name
     zones          = local.azs
     capacityTypes  = var.karpenter_capacity_types
     maxInstanceCpu = var.karpenter_max_instance_cpu

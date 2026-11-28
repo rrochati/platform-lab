@@ -32,13 +32,13 @@ output "availability_zones" {
 }
 
 output "container_log_group" {
-  value = aws_cloudwatch_log_group.containers.name
+  value = try(aws_cloudwatch_log_group.containers[0].name, null)
 }
 
 output "karpenter_node_role_name" {
-  value = module.karpenter.node_iam_role_name
+  value = try(module.karpenter[0].node_iam_role_name, null)
 }
 
 output "karpenter_interruption_queue" {
-  value = module.karpenter.queue_name
+  value = try(module.karpenter[0].queue_name, null)
 }

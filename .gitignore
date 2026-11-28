@@ -19,3 +19,4 @@ backend.hcl
 
 plan.txt
 terraform/eks/platform_setup.md
+apply.log

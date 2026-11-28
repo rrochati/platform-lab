@@ -65,13 +65,13 @@ Creation takes ~15 minutes.
 
 ## What gets created
 
-- VPC in `us-east-1a/b/c`: private /20 subnets (nodes), public /24 subnets (load balancers), one NAT gateway
+- VPC in `us-east-1a/b/c`: private /20 subnets, public /24 subnets; nodes in the public subnets unless the NAT gateway is enabled (see [Cost switches](#cost-switches))
 - EKS control plane (Kubernetes 1.36) with public + private API endpoint
-- Add-ons: vpc-cni, kube-proxy, coredns, eks-pod-identity-agent, aws-ebs-csi-driver, fluent-bit
-- **System node group**: 1× `t4g.medium` (arm64), tainted `CriticalAddonsOnly`, runs Karpenter, CoreDNS and the EBS CSI controller only
-- **Karpenter** (Helm, v1.14 LTS) with one `NodePool`: arm64, Spot preferred (on-demand fallback), c/m/r/t families, ≤4 vCPU per node, 8 vCPU total cap, zones a/b/c, consolidation after 1 min
-- Container logs → CloudWatch Logs `/aws/eks/<cluster>/containers` (7-day retention) via Fluent Bit
-- Default `gp3` StorageClass (encrypted, `WaitForFirstConsumer`)
+- Add-ons: vpc-cni, kube-proxy, coredns, eks-pod-identity-agent; optionally aws-ebs-csi-driver, fluent-bit
+- **System node group**: 1× `t4g.medium` (arm64). With Karpenter on it is tainted `CriticalAddonsOnly` and runs only Karpenter, CoreDNS and the EBS CSI controller; with Karpenter off it runs everything
+- **Karpenter** (optional; Helm, v1.14 LTS) with one `NodePool`: arm64, Spot preferred (on-demand fallback), c/m/r/t families, ≤4 vCPU per node, 8 vCPU total cap, zones a/b/c, consolidation after 1 min
+- Container logs (optional) → CloudWatch Logs `/aws/eks/<cluster>/containers` (7-day retention) via Fluent Bit
+- Default `gp3` StorageClass (with EBS CSI; encrypted, `WaitForFirstConsumer`)
 
 Layout:
 
@@ -105,6 +105,49 @@ kubectl get nodeclaims
 aws logs tail /aws/eks/platform-lab-dev/containers --follow
 kubectl -n app exec -it pyapp-0 -- bash
 ```
+
+## Cost switches
+
+Everything optional is **off by default**. The core add-ons (vpc-cni,
+kube-proxy, coredns, eks-pod-identity-agent) always run. Turn the rest on in
+`terraform/eks/terraform.tfvars`:
+
+| Variable             | Adds when `true`                                                  |
+|----------------------|-------------------------------------------------------------------|
+| `enable_nat_gateway` | NAT gateway; nodes move to the private subnets                    |
+| `enable_ebs_csi`     | EBS CSI add-on, its IAM role, default `gp3` StorageClass          |
+| `enable_fluent_bit`  | Fluent Bit add-on, its IAM role, CloudWatch log group             |
+| `enable_karpenter`   | Karpenter, its NodePool, IAM roles and SQS queue                  |
+
+Or for one run:
+
+```bash
+terraform plan -var enable_karpenter=true -var enable_ebs_csi=true -out eks.tfplan
+terraform apply eks.tfplan
+```
+
+With the defaults:
+
+- **No NAT gateway**: nodes run in the public subnets with public IPs so they
+  can pull images. The node security group still blocks inbound traffic from
+  the internet. Turning NAT on later replaces the system node group.
+- **No Karpenter**: the system node group loses its `CriticalAddonsOnly`
+  taint and runs everything. Scale it with `system_node_desired_size`.
+- **No EBS CSI**: PVCs stay `Pending`, so the pyapp demo needs
+  `enable_ebs_csi = true`.
+
+**Change `enable_nat_gateway` in its own apply**, not together with
+`enable_karpenter`. Doing both at once makes Terraform report a dependency
+cycle (the Helm provider depends on the subnets being retagged). Nothing is
+changed when that happens; apply the add-on switch first, then NAT.
+
+Before switching an add-on off again:
+
+- **Karpenter**: delete workloads first and wait for `kubectl get nodeclaims`
+  to be empty, or its EC2 instances are left running outside Terraform.
+- **EBS CSI**: delete PVCs first (`kubectl delete -k manifests/pyapp`), or the
+  EBS volumes are orphaned.
+- **Fluent Bit**: the log group and its logs are deleted.
 
 ## Destroying
 

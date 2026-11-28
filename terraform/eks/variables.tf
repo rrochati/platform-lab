@@ -43,6 +43,12 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
+variable "enable_nat_gateway" {
+  description = "NAT gateway for private-subnet egress (~$33/month + data). When off, nodes run in the public subnets with public IPs instead."
+  type        = bool
+  default     = false
+}
+
 variable "single_nat_gateway" {
   description = "Use one shared NAT gateway (cheaper) instead of one per AZ (HA)."
   type        = bool
@@ -130,4 +136,26 @@ variable "karpenter_cpu_limit" {
   description = "Total vCPU across all Karpenter nodes (cost guard)."
   type        = number
   default     = 8
+}
+
+# --- Optional add-ons --------------------------------------------------------
+# Core add-ons (vpc-cni, kube-proxy, coredns, eks-pod-identity-agent) always
+# run. These can be switched off to cut cost and load; flip and re-apply.
+
+variable "enable_ebs_csi" {
+  description = "EBS CSI driver + default gp3 StorageClass. Needed for PVCs (the pyapp demo)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_fluent_bit" {
+  description = "Fluent Bit shipping container logs to CloudWatch Logs (billed per GB ingested)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_karpenter" {
+  description = "Karpenter autoscaling. When off, the system node group is untainted so workloads run on it."
+  type        = bool
+  default     = false
 }

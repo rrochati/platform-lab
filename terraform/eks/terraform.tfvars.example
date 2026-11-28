@@ -20,3 +20,10 @@ system_node_desired_size   = 1
 karpenter_capacity_types   = ["spot", "on-demand"]
 karpenter_max_instance_cpu = 4
 karpenter_cpu_limit        = 8
+
+# Cost switches, all off by default. Set to true and re-apply to add them.
+# Without NAT, nodes run in the public subnets with public IPs.
+enable_nat_gateway = false
+enable_ebs_csi     = false # needed by the pyapp demo (PVCs)
+enable_fluent_bit  = false
+enable_karpenter   = false
