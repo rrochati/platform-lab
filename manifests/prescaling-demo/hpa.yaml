@@ -1,0 +1,52 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web
+  annotations:
+    # At least 6 replicas every day 19:30-23:30 (exporter's timezone,
+    # Terraform var prescaling_timezone). Special events multiply the 6.
+    prescaling.platform-lab.io/min-replicas: "6"
+    prescaling.platform-lab.io/start: "19:30"
+    prescaling.platform-lab.io/end: "23:30"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  minReplicas: 2
+  maxReplicas: 20
+  metrics:
+    # Reactive scaling, as usual
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    # Prescaling floor: desiredReplicas = metric / 1. It is 0 outside the
+    # window, so it never wins over CPU then (the HPA takes the max).
+    - type: External
+      external:
+        metric:
+          name: prescaling_min_replicas
+          selector:
+            matchLabels:
+              hpa_name: web   # must equal metadata.name of this HPA
+        target:
+          type: AverageValue
+          averageValue: "1"
+  behavior:
+    scaleUp:
+      # Reach the floor in one step instead of the default +100%/15s
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 400
+          periodSeconds: 15
+    scaleDown:
+      # After the window ends, wind down gently: the peak may linger
+      stabilizationWindowSeconds: 600
+      policies:
+        - type: Percent
+          value: 25
+          periodSeconds: 60

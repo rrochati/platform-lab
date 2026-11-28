@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prescaling-exporter
+  labels:
+    {{- include "prescaling.labels" . | nindent 4 }}
+spec:
+  # One replica is enough: if it's down the metric goes stale and HPAs keep
+  # their current size (the HPA never scales down on a missing metric).
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "prescaling.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "prescaling.labels" . | nindent 8 }}
+      annotations:
+        checksum/script: {{ .Files.Get "files/exporter.py" | sha256sum }}
+    spec:
+      serviceAccountName: prescaling-exporter
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: {{ .Values.image }}
+          command: ["python", "-u", "-B", "/app/exporter.py"]
+          env:
+            - name: PRESCALING_TIMEZONE
+              value: {{ .Values.timezone | quote }}
+            - name: PRESCALING_ANNOTATION_PREFIX
+              value: {{ .Values.annotationPrefix | quote }}
+            - name: PRESCALING_EVENTS_FILE
+              value: /etc/prescaling/events.json
+            - name: PORT
+              value: {{ .Values.port | quote }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: events
+              mountPath: /etc/prescaling
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: prescaling-exporter-script
+        - name: events
+          configMap:
+            name: prescaling-events
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prescaling-exporter
+  labels:
+    {{- include "prescaling.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "prescaling.selector" . | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ .Values.port }}
+      targetPort: metrics

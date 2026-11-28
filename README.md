@@ -7,7 +7,8 @@ terraform/
 ├── bootstrap/   # S3 bucket + DynamoDB lock table for remote state (local state)
 └── eks/         # VPC, EKS, add-ons, Karpenter, default StorageClass (state in S3)
 manifests/
-└── pyapp/       # Demo app (kustomize), applied with kubectl / Argo CD
+├── pyapp/            # Demo app (kustomize), applied with kubectl / Argo CD
+└── prescaling-demo/  # Deployment + HPA with prescaling annotations
 ```
 
 ## Prerequisites
@@ -80,7 +81,9 @@ terraform/eks/
 ├── main.tf          # VPC, EKS, add-ons, system node group
 ├── iam.tf           # Pod Identity roles for EBS CSI and Fluent Bit, log group
 ├── karpenter.tf     # Karpenter IAM/SQS (module) + Helm releases
+├── prescaling.tf    # Prometheus, prometheus-adapter, prescaling exporter
 ├── charts/karpenter-resources/   # NodePool + EC2NodeClass
+├── charts/prescaling-exporter/   # exporter script, chart, unit tests
 └── storage.tf       # default gp3 StorageClass
 ```
 
@@ -118,6 +121,7 @@ kube-proxy, coredns, eks-pod-identity-agent) always run. Turn the rest on in
 | `enable_ebs_csi`     | EBS CSI add-on, its IAM role, default `gp3` StorageClass          |
 | `enable_fluent_bit`  | Fluent Bit add-on, its IAM role, CloudWatch log group             |
 | `enable_karpenter`   | Karpenter, its NodePool, IAM roles and SQS queue                  |
+| `enable_prescaling`  | metrics-server, Prometheus, prometheus-adapter, prescaling exporter (see [Prescaling](#prescaling)) |
 
 Or for one run:
 
@@ -149,6 +153,99 @@ Before switching an add-on off again:
   EBS volumes are orphaned.
 - **Fluent Bit**: the log group and its logs are deleted.
 
+## Prescaling
+
+Reactive autoscaling (HPA + Karpenter) needs 1–6 minutes to add capacity:
+metrics lag, HPA sync, node launch, pod startup. That is too slow for a
+predictable spike such as a match kick-off. Prescaling raises an HPA's floor
+before the spike, the way a media app prepares for its evening live-TV peak.
+
+```
+HPA annotations ─┐
+                 ├─> prescaling-exporter ─> Prometheus ─> prometheus-adapter ─> HPA (External metric)
+prescaling_events┘   prescaling_min_replicas              external.metrics.k8s.io
+```
+
+- **Daily window** per HPA, as annotations (times in `prescaling_timezone`;
+  `end` before `start` crosses midnight):
+
+  ```yaml
+  metadata:
+    annotations:
+      prescaling.platform-lab.io/min-replicas: "6"
+      prescaling.platform-lab.io/start: "19:30"
+      prescaling.platform-lab.io/end: "23:30"
+  ```
+
+- **External metric** on the same HPA. `hpa_name` must be the HPA's own name:
+
+  ```yaml
+  - type: External
+    external:
+      metric:
+        name: prescaling_min_replicas
+        selector: { matchLabels: { hpa_name: web } }
+      target: { type: AverageValue, averageValue: "1" }
+  ```
+
+  With `AverageValue: 1`, desiredReplicas equals the metric. The exporter
+  publishes 0 outside the window, `min-replicas` inside it. The HPA takes
+  the max across metrics, so CPU scaling works as before, and 0 never scales
+  anything down. (The media app's original toggles the metric between 10 and 11
+  against a target of 10, which grows about 10% per HPA sync; publishing the
+  floor directly reaches it in one step.)
+
+- **Special events** multiply every floor, inside or outside the daily
+  window, while they run. The highest multiplier wins when events overlap.
+  Set them in `terraform.tfvars` and apply. The exporter re-reads them from
+  a ConfigMap, so they take effect in 1–2 minutes without a restart:
+
+  ```hcl
+  prescaling_events = [
+    { name = "cup-final", start = "2026-12-18T19:00:00Z", end = "2026-12-18T23:30:00Z", multiplier = 3 },
+  ]
+  ```
+
+**Lead time.** Start a window before the expected peak by at least
+Prometheus scrape (15 s) + adapter/HPA sync (~30 s) + Karpenter node launch
+(~1 min) + pod startup.
+
+**Failure modes.** If the exporter or Prometheus is down, the metric goes
+missing; the HPA then keeps scaling up on CPU but never scales down, so
+capacity is held, not lost. A bad events file is ignored (daily prescaling
+continues). Bad annotations on an HPA show up as
+`prescaling_annotation_error{hpa_namespace,hpa_name}` and in the exporter log.
+
+### Try it
+
+```bash
+# terraform.tfvars: enable_prescaling = true, enable_karpenter = true
+terraform -chdir=terraform/eks apply
+kubectl apply -k manifests/prescaling-demo
+
+# Open a window that starts now (times in prescaling_timezone)
+kubectl -n demo annotate hpa web --overwrite \
+  prescaling.platform-lab.io/start="$(TZ=Europe/Lisbon date +%H:%M)" \
+  prescaling.platform-lab.io/end="$(TZ=Europe/Lisbon date -v+30M +%H:%M)"
+
+kubectl get --raw "/apis/external.metrics.k8s.io/v1beta1/namespaces/demo/prescaling_min_replicas?labelSelector=hpa_name%3Dweb"
+kubectl -n demo get hpa web -w     # replicas 2 -> 6 within ~1 minute
+kubectl get nodeclaims             # Karpenter adding capacity
+```
+
+Exporter metrics directly:
+
+```bash
+kubectl -n monitoring port-forward svc/prescaling-exporter 9100 &
+curl -s localhost:9100/metrics | grep -v '^#'
+```
+
+Exporter unit tests (standard library only):
+
+```bash
+cd terraform/eks/charts/prescaling-exporter && python3 -m unittest discover -s tests
+```
+
 ## Destroying
 
 Karpenter-launched EC2 instances and the app's EBS volumes are not in
@@ -156,6 +253,7 @@ Terraform state. Remove the app first, then destroy:
 
 ```bash
 kubectl delete -k manifests/pyapp   # PVCs/EBS volumes are deleted with it
+kubectl delete -k manifests/prescaling-demo
 kubectl get nodeclaims              # wait until empty (consolidation)
 cd terraform/eks && terraform destroy
 ```

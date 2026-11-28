@@ -42,3 +42,8 @@ output "karpenter_node_role_name" {
 output "karpenter_interruption_queue" {
   value = try(module.karpenter[0].queue_name, null)
 }
+
+output "prometheus_url" {
+  description = "In-cluster Prometheus URL (prescaling stack)."
+  value       = var.enable_prescaling ? local.prometheus_url : null
+}

@@ -27,3 +27,10 @@ enable_nat_gateway = false
 enable_ebs_csi     = false # needed by the pyapp demo (PVCs)
 enable_fluent_bit  = false
 enable_karpenter   = false
+
+# Prescaling (raise HPA floors before predictable peaks). Wants Karpenter.
+enable_prescaling   = false
+prescaling_timezone = "Europe/Lisbon"
+# prescaling_events = [
+#   { name = "cup-final", start = "2026-12-18T19:00:00Z", end = "2026-12-18T23:30:00Z", multiplier = 3 },
+# ]

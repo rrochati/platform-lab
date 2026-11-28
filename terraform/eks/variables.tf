@@ -159,3 +159,50 @@ variable "enable_karpenter" {
   type        = bool
   default     = false
 }
+
+# --- Prescaling ----------------------------------------------------------------
+# Raise HPA floors ahead of predictable traffic peaks (daily windows set by
+# annotations on each HPA, plus one-off events with a multiplier).
+
+variable "enable_prescaling" {
+  description = "Prescaling stack: metrics-server, Prometheus, prometheus-adapter and the prescaling exporter."
+  type        = bool
+  default     = false
+}
+
+variable "prescaling_timezone" {
+  description = "IANA timezone the HPA prescaling annotation times are read in."
+  type        = string
+  default     = "Europe/Lisbon"
+}
+
+variable "prescaling_events" {
+  description = "Special events. While one is active, every prescaling HPA runs ceil(min-replicas * multiplier). start/end are RFC 3339 with an offset."
+  type = list(object({
+    name       = string
+    start      = string
+    end        = string
+    multiplier = number
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([for e in var.prescaling_events :
+      can(regex("(Z|[+-][0-9]{2}:[0-9]{2})$", e.start)) && can(regex("(Z|[+-][0-9]{2}:[0-9]{2})$", e.end)) &&
+      timecmp(e.start, e.end) < 0 && e.multiplier > 0
+    ])
+    error_message = "Each event needs RFC 3339 start < end with a UTC offset, and multiplier > 0."
+  }
+}
+
+variable "prometheus_chart_version" {
+  description = "prometheus-community/prometheus Helm chart version."
+  type        = string
+  default     = "29.47.2"
+}
+
+variable "prometheus_adapter_chart_version" {
+  description = "prometheus-community/prometheus-adapter Helm chart version."
+  type        = string
+  default     = "5.3.0"
+}

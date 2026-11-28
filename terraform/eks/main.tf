@@ -26,6 +26,7 @@ locals {
   addon_enabled = {
     aws-ebs-csi-driver = var.enable_ebs_csi
     fluent-bit         = var.enable_fluent_bit
+    metrics-server     = var.enable_prescaling
   }
 
   all_addons = {
@@ -38,6 +39,11 @@ locals {
     }
     kube-proxy = {}
     coredns    = {}
+
+    # Resource metrics (CPU/memory) for HPAs; part of the prescaling stack
+    metrics-server = {
+      preserve = false
+    }
 
     # Storage: EBS CSI driver, credentials via EKS Pod Identity
     # preserve = false: switching an add-on off also deletes its workloads
