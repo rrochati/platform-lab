@@ -10,6 +10,10 @@ module "karpenter" {
 
   cluster_name = module.eks.cluster_name
 
+  # The controller policy exceeds the 6,144-char managed policy limit;
+  # inline role policies allow up to 10,240 chars.
+  enable_inline_policy = true
+
   node_iam_role_use_name_prefix = false
   node_iam_role_name            = "${local.cluster_name}-karpenter-node"
   node_iam_role_additional_policies = {

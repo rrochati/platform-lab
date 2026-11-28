@@ -88,11 +88,9 @@ module "eks" {
     }
 
     # Logging: Fluent Bit (EKS community add-on) -> CloudWatch Logs
+    # Community add-on: doesn't accept pod_identity_association, so the
+    # association is a separate resource (iam.tf)
     fluent-bit = {
-      pod_identity_association = [{
-        role_arn        = aws_iam_role.fluent_bit.arn
-        service_account = "fluent-bit"
-      }]
       configuration_values = jsonencode({
         resources = {
           requests = { cpu = "50m", memory = "64Mi" }

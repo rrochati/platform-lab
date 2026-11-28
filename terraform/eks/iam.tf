@@ -58,3 +58,12 @@ resource "aws_iam_role_policy" "fluent_bit" {
   role   = aws_iam_role.fluent_bit.id
   policy = data.aws_iam_policy_document.fluent_bit.json
 }
+
+# The fluent-bit community add-on doesn't support Pod Identity through the
+# add-on API, so associate its service account directly.
+resource "aws_eks_pod_identity_association" "fluent_bit" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "fluent-bit"
+  service_account = "fluent-bit"
+  role_arn        = aws_iam_role.fluent_bit.arn
+}

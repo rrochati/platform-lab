@@ -16,3 +16,6 @@ terraform.rc
 *.tfvars
 !*.tfvars.example
 backend.hcl
+
+plan.txt
+terraform/eks/platform_setup.md
