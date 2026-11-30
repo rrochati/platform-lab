@@ -1,0 +1,18 @@
+# Copy to terraform.tfvars (gitignored). Shared values live in ../common.tfvars.
+
+# Cost switches, all off by default. Set to true and re-apply this stack.
+enable_karpenter  = false # pair with dedicated_system_nodes in the cluster stack
+enable_ebs_csi    = false # needed by the pyapp demo (PVCs)
+enable_fluent_bit = false
+enable_prescaling = false # wants Karpenter
+
+# Karpenter: arm64 nodes for app pods, Spot preferred
+karpenter_capacity_types   = ["spot", "on-demand"]
+karpenter_max_instance_cpu = 4
+karpenter_cpu_limit        = 8
+
+# Prescaling (raise HPA floors before predictable peaks)
+prescaling_timezone = "Europe/Lisbon"
+# prescaling_events = [
+#   { name = "cup-final", start = "2026-12-18T19:00:00Z", end = "2026-12-18T23:30:00Z", multiplier = 3 },
+# ]
