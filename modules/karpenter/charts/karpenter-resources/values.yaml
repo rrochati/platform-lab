@@ -1,0 +1,10 @@
+# Set by Terraform (modules/karpenter/main.tf)
+clusterName: ""
+nodeRoleName: ""
+subnetIds: []
+securityGroupIds: []
+zones: []
+capacityTypes: ["spot", "on-demand"]
+maxInstanceCpu: 4
+cpuLimit: 8
+tags: {}

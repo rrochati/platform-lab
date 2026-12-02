@@ -1,7 +1,0 @@
-# Copy to common.tfvars and fill in (gitignored). Shared by every stack:
-#   terraform plan -var-file=../common.tfvars
-aws_account_id = "000000000000"
-aws_region     = "us-east-1"
-
-project     = "platform-lab"
-environment = "dev"

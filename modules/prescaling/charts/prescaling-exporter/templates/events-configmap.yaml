@@ -1,0 +1,10 @@
+# Re-read by the exporter on every scrape: editing it (or re-applying
+# Terraform) changes prescaling within ~1-2 minutes, no restart needed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prescaling-events
+  labels:
+    {{- include "prescaling.labels" . | nindent 4 }}
+data:
+  events.json: {{ .Values.events | toJson | quote }}

@@ -1,0 +1,22 @@
+# Cluster "main" -> EKS cluster platform-lab-dev-main
+locals {
+  kubernetes_version = "1.36"
+
+  # EKS add-on versions are pinned in the modules (they move with a module
+  # release). Override one here only to test or roll back a single add-on:
+  #   addon_versions = { coredns = "v1.14.7-eksbuild.28" }
+  addon_versions = {}
+
+  # Restrict to your own IP, e.g. ["203.0.113.10/32"]
+  endpoint_public_access_cidrs = ["0.0.0.0/0"]
+
+  # Static system node group (Karpenter controller, CoreDNS, EBS CSI controller)
+  system_node_instance_types = ["t4g.medium"]
+  system_node_min_size       = 1
+  system_node_max_size       = 2
+  system_node_desired_size   = 1
+
+  # Taint the system nodes so workloads land on Karpenter nodes. Keep it in
+  # step with enable_karpenter in platform/terragrunt.hcl.
+  dedicated_system_nodes = true
+}

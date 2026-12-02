@@ -1,0 +1,6 @@
+# Copy to account.local.hcl (gitignored) and set the real account ID.
+# Every provider pins it with allowed_account_ids, so Terragrunt refuses to
+# run against any other account.
+locals {
+  account_id = "000000000000"
+}

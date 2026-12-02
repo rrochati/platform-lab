@@ -12,13 +12,17 @@ override.tf.json
 .terraformrc
 terraform.rc
 
+# Terragrunt
+**/.terragrunt-cache/
+terragrunt_rendered.json
+
 # Account-specific config (commit the *.example files instead)
+account.local.hcl
 *.tfvars
 !*.tfvars.example
 backend.hcl
 
 plan.txt
-terraform/eks/platform_setup.md
 apply.log
 
 # Python
