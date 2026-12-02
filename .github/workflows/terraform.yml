@@ -25,9 +25,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Read Terraform version
+        id: tf
+        run: echo "version=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_OUTPUT"
+
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version_file: .terraform-version
+          terraform_version: ${{ steps.tf.outputs.version }}
           terraform_wrapper: false
 
       - name: terraform fmt
