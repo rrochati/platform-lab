@@ -4,10 +4,9 @@
 name: prescaling-exporter
 
 on:
+  # Every PR, without path filters: these jobs are required status checks
+  # on main, and a filtered-out workflow would leave a PR waiting forever.
   pull_request:
-    paths:
-      - "apps/prescaling-exporter/**"
-      - ".github/workflows/prescaling-exporter.yml"
   push:
     branches: [main]
     paths:

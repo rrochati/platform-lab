@@ -3,12 +3,9 @@
 name: terraform
 
 on:
+  # Every PR, without path filters: these jobs are required status checks
+  # on main, and a filtered-out workflow would leave a PR waiting forever.
   pull_request:
-    paths:
-      - "modules/**"
-      - "live/**"
-      - ".terraform-version"
-      - ".github/workflows/terraform.yml"
   push:
     branches: [main]
     paths:
