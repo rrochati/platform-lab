@@ -1,171 +1,177 @@
 # platform-lab
 
+An EKS platform built with Terraform modules and Terragrunt: VPC, EKS with a
+small system node group, and optional add-ons (Karpenter, EBS CSI, Fluent Bit,
+and prescaling, which raises HPA floors before predictable traffic peaks).
+
 ## Layout
 
 ```
-terraform/
-├── bootstrap/            # S3 bucket + DynamoDB lock table for remote state (local state)
-├── modules/              # reusable units: no providers, no backend
-│   ├── network/          # VPC, subnets, optional NAT gateway
-│   ├── eks-cluster/      # control plane, core add-ons, system node group
-│   ├── karpenter/        # IAM/SQS, controller, NodePool (charts/karpenter-resources)
-│   ├── ebs-storage/      # EBS CSI add-on + Pod Identity role, gp3 StorageClass
-│   ├── logging/          # Fluent Bit add-on + role, CloudWatch log group
-│   └── prescaling/       # metrics-server, Prometheus, adapter, exporter (charts/prescaling-exporter)
-└── stacks/               # what you apply; one state each, applied in this order
-    ├── common.tfvars     # account, region, project, environment (shared)
-    ├── backend.hcl       # state bucket and lock table (shared)
-    ├── network/          # 1. modules/network
-    ├── cluster/          # 2. modules/eks-cluster; reads network's state
-    └── platform/         # 3. karpenter, ebs-storage, logging, prescaling (switches); reads both
-manifests/
-├── pyapp/            # Demo app (kustomize), applied with kubectl / Argo CD
-└── prescaling-demo/  # Deployment + HPA with prescaling annotations
+modules/                      # the "how": reusable Terraform, no providers, no backend
+├── network/                  # VPC, subnets, optional NAT gateway
+├── eks-cluster/              # control plane, core add-ons (pinned), system node group
+├── platform-addons/          # composition of the optional add-ons below, one switch each
+├── karpenter/                # IAM/SQS, controller, NodePool (charts/karpenter-resources)
+├── ebs-storage/              # EBS CSI add-on + Pod Identity role, gp3 StorageClass
+├── logging/                  # Fluent Bit add-on + role, CloudWatch log group
+├── prescaling/               # metrics-server, Prometheus, adapter, exporter chart
+└── state-backend/            # S3 state bucket (used by _global/bootstrap)
+
+live/                         # the "where": configuration only
+├── root.hcl                  # S3 backend (key = unit path) and AWS provider for every unit
+├── context.hcl               # works out account/region/env/cluster from a unit's path
+├── common.hcl                # project-wide settings
+├── _units/                   # unit templates: network.hcl, eks.hcl, platform.hcl
+└── lab/                      # ACCOUNT  account.hcl, account.local.hcl (ID, gitignored)
+    ├── _global/bootstrap/    #          the account's state bucket (local state)
+    └── us-east-1/            # REGION   region.hcl
+        └── dev/              # ENV      env.hcl (VPC CIDR, NAT switch, modules_version)
+            ├── network/      #          unit: VPC shared by the env's clusters
+            └── clusters/
+                └── main/     # CLUSTER  cluster.hcl -> EKS cluster platform-lab-dev-main
+                    ├── eks/       # unit: control plane + system node group
+                    └── platform/  # unit: add-on switches
+
+apps/prescaling-exporter/     # exporter code, tests, Dockerfile (image on GHCR)
+manifests/                    # Kubernetes workloads: pyapp, prescaling-demo
+docs/                         # prescaling, releases, plain-Terraform alternative
+.github/workflows/            # module checks; exporter tests + image build
 ```
 
-Why three stacks:
+Each unit has its own state, and units read each other's outputs through
+Terragrunt `dependency` blocks. Settings cascade from the most general to the
+most specific: `common.hcl` → `account.hcl` → `region.hcl` → `env.hcl` →
+`cluster.hcl` → the unit's own `inputs`.
 
-- **No apply both changes and uses the cluster.** The platform stack's
-  Kubernetes and Helm providers point at a cluster created by another state,
-  so changing the network or the cluster never collides with Helm releases.
-- **Smaller blast radius.** A `destroy` in `platform` removes add-ons only;
-  the cluster and VPC stay.
-- **Each stack reads the previous ones' outputs** with
-  `terraform_remote_state`. Those outputs are the contract between them.
+**Naming and tags.** Resources are named `<project>-<env>[-<cluster>]` (for
+example `platform-lab-dev-main`), because EKS clusters, IAM roles and log
+groups are unique per account and region. Every resource gets the tags
+`Project`, `Environment`, `ManagedBy`, `TerraformPath` (the unit that created
+it) and, inside a cluster, `Cluster`.
 
 ## Prerequisites
 
-- Terraform >= 1.6
-- AWS CLI v2 authenticated to the target account (`aws sts get-caller-identity`)
-- kubectl
+- Terraform: the version in `.terraform-version` (tfenv picks it up)
+- Terragrunt >= 0.58
+- AWS CLI v2, kubectl
+- Docker, only to build the exporter image locally
 
-## 1. Configure account and region
+## 1. Configure the account
 
-Account-specific files are gitignored. Create them from the examples:
+The account ID stays out of git:
 
 ```bash
-cp terraform/bootstrap/terraform.tfvars.example terraform/bootstrap/terraform.tfvars
-cp terraform/stacks/common.tfvars.example       terraform/stacks/common.tfvars
-cp terraform/stacks/backend.hcl.example         terraform/stacks/backend.hcl
-for s in network cluster platform; do
-  cp terraform/stacks/$s/terraform.tfvars.example terraform/stacks/$s/terraform.tfvars
-done
+cp live/lab/account.local.hcl.example live/lab/account.local.hcl   # set account_id
 ```
 
-Set `aws_account_id` and `aws_region` in `bootstrap/terraform.tfvars`,
-`stacks/common.tfvars` and `stacks/backend.hcl` (the bucket name embeds both).
-Every provider uses `allowed_account_ids`, so Terraform refuses to run against
-any other account.
+Every AWS provider sets `allowed_account_ids`, so Terragrunt refuses to run
+against any other account.
 
-## 1b. Sign in to AWS
+## 2. Sign in to AWS
 
 ```bash
-aws login --profile platform-lab     # AWS CLI >= 2.32, short-lived credentials
-export AWS_PROFILE=platform-lab
-aws sts get-caller-identity
+aws login --profile platform-lab
 ```
 
-## 2. Bootstrap the state backend (once per account/region)
+Export the session for Terraform and Terragrunt. In bash or zsh:
 
 ```bash
-cd terraform/bootstrap
-terraform init
-terraform apply
-terraform output -raw backend_hcl   # matches terraform/stacks/backend.hcl
+eval "$(aws configure export-credentials --profile platform-lab --format env)"
 ```
 
-The bucket is versioned, encrypted, TLS-only and blocks public access. The
-bucket and table have `prevent_destroy` set.
+In fish:
 
-## 3. Create the stacks
-
-Each stack uses the same two commands, run from its own directory:
-
-```bash
-terraform init -backend-config=../backend.hcl
-terraform apply -var-file=../common.tfvars
+```fish
+aws configure export-credentials --profile platform-lab --format env | source
 ```
 
-In order:
+The credentials are short-lived. Renew them before a long apply (an EKS
+cluster takes ~15 minutes).
+
+## 3. Bootstrap the state bucket (once per account)
 
 ```bash
-cd terraform/stacks/network  && terraform init -backend-config=../backend.hcl && terraform apply -var-file=../common.tfvars
-cd ../cluster                && terraform init -backend-config=../backend.hcl && terraform apply -var-file=../common.tfvars
-$(terraform output -raw configure_kubectl)
+cd live/lab/_global/bootstrap
+terragrunt apply
+```
+
+The bucket is versioned, encrypted, TLS-only and blocks public access. Units
+lock their state with S3 native locking (`use_lockfile`). The unit has
+`prevent_destroy`, so a `run-all destroy` never removes it.
+
+## 4. Create the environment
+
+From the environment's directory, Terragrunt applies the units in dependency
+order (network → eks → platform):
+
+```bash
+cd live/lab/us-east-1/dev
+terragrunt run-all plan
+terragrunt run-all apply
+```
+
+Or one unit at a time, from its directory:
+
+```bash
+cd live/lab/us-east-1/dev/clusters/main/eks
+terragrunt apply
+```
+
+Then point kubectl at the cluster:
+
+```bash
+aws eks update-kubeconfig --region us-east-1 --name platform-lab-dev-main
 kubectl get nodes
-cd ../platform               && terraform init -backend-config=../backend.hcl && terraform apply -var-file=../common.tfvars
 ```
 
-The network takes ~3 minutes, the cluster ~15, the platform depends on the
-switches.
+Timing: network ~2 minutes, eks ~15, platform ~5.
 
 ## What gets created
 
-| Stack | Resources |
+| Unit | Resources |
 |---|---|
-| `network` | VPC in `us-east-1a/b/c`: private /20 and public /24 subnets; nodes in the public subnets unless the NAT gateway is on (see [Cost switches](#cost-switches)) |
-| `cluster` | EKS control plane (Kubernetes 1.36) with public + private API endpoint; add-ons vpc-cni, kube-proxy, coredns, eks-pod-identity-agent; **system node group**: 1× `t4g.medium` (arm64) |
-| `platform` | Optional, each behind a switch: **Karpenter** (Helm, v1.14 LTS) with one `NodePool` (arm64, Spot preferred with on-demand fallback, c/m/r/t families, ≤4 vCPU per node, 8 vCPU total cap, zones a/b/c, consolidation after 1 min); **EBS CSI** + default `gp3` StorageClass (encrypted, `WaitForFirstConsumer`); **Fluent Bit** → CloudWatch Logs `/aws/eks/<cluster>/containers` (7-day retention); **prescaling** (see [Prescaling](#prescaling)) |
+| `network` | VPC with private /20 and public /24 subnets in `us-east-1a/b/c`; nodes in the public subnets unless the NAT gateway is on |
+| `eks` | EKS control plane with public + private API endpoint; core add-ons vpc-cni, kube-proxy, coredns, eks-pod-identity-agent; **system node group** of 1× `t4g.medium` (arm64) |
+| `platform` | Each behind a switch: **Karpenter** (one `NodePool`: arm64, Spot preferred, c/m/r/t families, ≤4 vCPU per node, 8 vCPU total cap); **EBS CSI** + default `gp3` StorageClass; **Fluent Bit** → CloudWatch Logs `/aws/eks/<cluster>/containers`; **prescaling** ([docs/prescaling.md](docs/prescaling.md)) |
 
-With `dedicated_system_nodes = true` (cluster stack) the system node group is
-tainted `CriticalAddonsOnly` and runs only Karpenter, CoreDNS and the EBS CSI
-controller. Without it, the system node group runs everything.
+Karpenter picks the network's subnets and the cluster's node security group by
+ID, so the VPC can be shared by several clusters.
 
-## 4. Deploy the demo app
-
-`manifests/pyapp`: StatefulSet of 3 `python:3.14-slim` pods (python + bash),
-one per zone via `topologySpreadConstraints` (`maxSkew: 1`, `minDomains: 3`),
-each with its own 1 Gi EBS volume in its zone. Needs `enable_ebs_csi = true`.
+**EKS add-on versions are pinned** in the modules and move with a module
+release. To test or roll back a single add-on on one cluster, override it in
+`cluster.hcl` (`addon_versions = { coredns = "v1.14.7-eksbuild.28" }`). List
+the versions for a Kubernetes release with:
 
 ```bash
-kubectl apply -k manifests/pyapp
-```
-
-## Watch Karpenter place the app
-
-```bash
-kubectl get nodes -L topology.kubernetes.io/zone,node.kubernetes.io/instance-type,karpenter.sh/capacity-type
-kubectl -n app get pods -o wide
-kubectl -n app get pvc
-kubectl -n kube-system logs deploy/karpenter -f
-kubectl get nodeclaims
-aws logs tail /aws/eks/platform-lab-dev/containers --follow
-kubectl -n app exec -it pyapp-0 -- bash
+aws eks describe-addon-versions --kubernetes-version 1.36 --addon-name coredns \
+  --query 'addons[0].addonVersions[].addonVersion'
 ```
 
 ## Cost switches
 
-Everything optional is **off by default**. The core add-ons (vpc-cni,
-kube-proxy, coredns, eks-pod-identity-agent) always run. Each switch lives in
-the `terraform.tfvars` of its stack:
+Everything optional is **off by default** in the modules. Each switch lives
+at the level it belongs to:
 
-| Stack      | Variable                 | Adds when `true`                                                  |
-|------------|--------------------------|-------------------------------------------------------------------|
-| `network`  | `enable_nat_gateway`     | NAT gateway; nodes move to the private subnets                    |
-| `cluster`  | `dedicated_system_nodes` | `CriticalAddonsOnly` taint on the system node group (use with Karpenter) |
-| `platform` | `enable_karpenter`       | Karpenter, its NodePool, IAM roles and SQS queue                  |
-| `platform` | `enable_ebs_csi`         | EBS CSI add-on, its IAM role, default `gp3` StorageClass          |
-| `platform` | `enable_fluent_bit`      | Fluent Bit add-on, its IAM role, CloudWatch log group             |
-| `platform` | `enable_prescaling`      | metrics-server, Prometheus, prometheus-adapter, prescaling exporter |
+| File | Switch | Adds when `true` |
+|---|---|---|
+| `dev/env.hcl` | `enable_nat_gateway` | NAT gateway; nodes move to the private subnets |
+| `clusters/main/cluster.hcl` | `dedicated_system_nodes` | `CriticalAddonsOnly` taint on the system node group (use with Karpenter) |
+| `clusters/main/platform/terragrunt.hcl` | `enable_karpenter` | Karpenter, its NodePool, IAM roles and SQS queue |
+| | `enable_ebs_csi` | EBS CSI add-on, its IAM role, default `gp3` StorageClass |
+| | `enable_fluent_bit` | Fluent Bit add-on, its IAM role, CloudWatch log group |
+| | `enable_prescaling` | metrics-server, Prometheus, prometheus-adapter, prescaling exporter |
 
-Or for one run, from the stack's directory:
+The dev cluster currently runs with Karpenter, prescaling and dedicated
+system nodes on.
 
-```bash
-terraform apply -var-file=../common.tfvars -var enable_karpenter=true -var enable_ebs_csi=true
-```
-
-With the defaults:
-
-- **No NAT gateway**: nodes run in the public subnets with public IPs so they
-  can pull images. The node security group still blocks inbound traffic from
-  the internet. After changing `enable_nat_gateway`, apply `network` and then
-  `cluster`: the system node group is replaced in the other subnets, and
-  Karpenter follows the discovery tag on its next launch.
-- **No Karpenter**: leave `dedicated_system_nodes` off so the system node
-  group runs everything. Scale it with `system_node_desired_size`. The
-  platform stack warns when the two disagree.
-- **No EBS CSI**: PVCs stay `Pending`, so the pyapp demo needs
-  `enable_ebs_csi = true`.
+- **NAT gateway**: without it, nodes run in the public subnets with public
+  IPs. The node security group still blocks inbound traffic from the
+  internet. After changing `enable_nat_gateway`, apply `network` and then
+  each cluster's `eks` unit (the system node group moves subnets).
+- **Karpenter and the taint go together.** With the taint and no Karpenter,
+  workloads have nowhere to run; the platform unit warns when the two
+  disagree.
+- **EBS CSI**: without it PVCs stay `Pending`, so the pyapp demo needs it.
 
 Before switching an add-on off again:
 
@@ -175,154 +181,64 @@ Before switching an add-on off again:
   EBS volumes are orphaned.
 - **Fluent Bit**: the log group and its logs are deleted.
 
-## Prescaling
+## Growing the platform
 
-Reactive autoscaling (HPA + Karpenter) needs 1–6 minutes to add capacity:
-metrics lag, HPA sync, node launch, pod startup. That is too slow for a
-predictable spike such as a important kick-off. Prescaling raises an HPA's floor
-before the spike, the way an app prepares for its predictable peak.
+Adding something means adding a folder; no Terraform changes:
 
-```
-HPA annotations ─┐
-                 ├─> prescaling-exporter ─> Prometheus ─> prometheus-adapter ─> HPA (External metric)
-prescaling_events┘   prescaling_min_replicas              external.metrics.k8s.io
-```
-
-- **Daily window** per HPA, as annotations (times in `prescaling_timezone`;
-  `end` before `start` crosses midnight):
-
-  ```yaml
-  metadata:
-    annotations:
-      prescaling.platform-lab.io/min-replicas: "6"
-      prescaling.platform-lab.io/start: "19:30"
-      prescaling.platform-lab.io/end: "23:30"
-  ```
-
-- **External metric** on the same HPA. `hpa_name` must be the HPA's own name:
-
-  ```yaml
-  - type: External
-    external:
-      metric:
-        name: prescaling_min_replicas
-        selector: { matchLabels: { hpa_name: web } }
-      target: { type: AverageValue, averageValue: "1" }
-  ```
-
-  With `AverageValue: 1`, desiredReplicas equals the metric. The exporter
-  publishes 0 outside the window, `min-replicas` inside it. The HPA takes
-  the max across metrics, so CPU scaling works as before, and 0 never scales
-  anything down. (The media app's original toggles the metric between 10 and 11
-  against a target of 10, which grows about 10% per HPA sync; publishing the
-  floor directly reaches it in one step.)
-
-- **Special events** multiply every floor, inside or outside the daily
-  window, while they run. The highest multiplier wins when events overlap.
-  Set them in the platform stack's `terraform.tfvars` and apply it. The exporter re-reads them from
-  a ConfigMap, so they take effect in 1–2 minutes without a restart:
-
-  ```hcl
-  prescaling_events = [
-    { name = "cup-final", start = "2026-12-18T19:00:00Z", end = "2026-12-18T23:30:00Z", multiplier = 3 },
-  ]
-  ```
-
-**How the floor combines with CPU.** At any moment the HPA runs
-`max(CPU recommendation, floor)`, capped at `maxReplicas`. Only the floor
-changes:
-
-| Mode | Floor (`web`, `min-replicas: "6"`) |
+| To add | Create |
 |---|---|
-| Outside the daily window | 0, so CPU decides alone |
-| Inside the daily window | `min-replicas` = 6 |
-| Special event running | `ceil(min-replicas × multiplier)`, e.g. `ceil(6 × 3)` = 18 |
+| A cluster in dev | `live/lab/us-east-1/dev/clusters/<name>/` (copy `main/`, edit `cluster.hcl`) |
+| An environment | `live/lab/us-east-1/<env>/` with its own `env.hcl` and a different `vpc_cidr` |
+| A region | `live/lab/<region>/region.hcl` and its environments |
+| An account | `live/<account>/account.hcl`, `account.local.hcl`, `_global/bootstrap`, then its regions |
 
-The multiplier applies to the annotation's `min-replicas`, never to the CPU
-recommendation. Multiplying CPU would amplify noise; the floor stays a fixed,
-predictable number. CPU keeps working on top of it. During the event above:
+Environments other than dev should pin a module release in `env.hcl`
+(`modules_version = "modules-v1.0.0"`) instead of using the local checkout.
+See [docs/releases.md](docs/releases.md).
 
-| Traffic | CPU wants | Floor | Replicas |
-|---|---|---|---|
-| Still low | 4 | 18 | 18 |
-| Bigger than expected | 20 | 18 | 20 |
+## Demo apps
 
-If the app already runs above the floor when a window or event starts (say 10
-replicas at 19:30), nothing changes: prescaling only raises the floor, it
-never scales an app down. `ceil` rounds up (`ceil(6 × 1.2)` = 8) because
-missing a replica costs more than an extra one.
-
-**How an event reaches the exporter.**
-
-1. Edit `prescaling_events` in `terraform/stacks/platform/terraform.tfvars`
-   and apply the platform stack.
-2. Helm updates the `prescaling-events` ConfigMap in `monitoring`. This is the
-   only object that changes.
-3. The kubelet refreshes the mounted file `/etc/prescaling/events.json`
-   (up to ~1 minute). The pod does not restart.
-4. The exporter re-reads the file on every scrape. If the file is invalid, it
-   ignores the events and keeps the daily windows working.
-
-**Lead time.** Start a window before the expected peak by at least
-Prometheus scrape (15 s) + adapter/HPA sync (~30 s) + Karpenter node launch
-(~1 min) + pod startup.
-
-**Failure modes.** If the exporter or Prometheus is down, the metric goes
-missing; the HPA then keeps scaling up on CPU but never scales down, so
-capacity is held, not lost. A bad events file is ignored (daily prescaling
-continues). Bad annotations on an HPA show up as
-`prescaling_annotation_error{hpa_namespace,hpa_name}` and in the exporter log.
-
-### Try it
+`manifests/pyapp`: StatefulSet of 3 `python:3.14-slim` pods, one per zone
+(`topologySpreadConstraints`), each with its own 1 Gi EBS volume. Needs
+`enable_ebs_csi = true`.
 
 ```bash
-# platform/terraform.tfvars: enable_prescaling = true, enable_karpenter = true
-# cluster/terraform.tfvars:  dedicated_system_nodes = true
-cd terraform/stacks/cluster  && terraform apply -var-file=../common.tfvars
-cd ../platform               && terraform apply -var-file=../common.tfvars
-cd ../../..
-kubectl apply -k manifests/prescaling-demo
-
-# Open a window that starts now (times in prescaling_timezone)
-kubectl -n demo annotate hpa web --overwrite \
-  prescaling.platform-lab.io/start="$(TZ=Europe/Lisbon date +%H:%M)" \
-  prescaling.platform-lab.io/end="$(TZ=Europe/Lisbon date -v+30M +%H:%M)"
-
-kubectl get --raw "/apis/external.metrics.k8s.io/v1beta1/namespaces/demo/prescaling_min_replicas?labelSelector=hpa_name%3Dweb"
-kubectl -n demo get hpa web -w     # replicas 2 -> 6 within ~1 minute
-kubectl get nodeclaims             # Karpenter adding capacity
+kubectl apply -k manifests/pyapp
 ```
 
-Exporter metrics directly:
+`manifests/prescaling-demo`: a Deployment and an HPA with prescaling
+annotations. See [docs/prescaling.md](docs/prescaling.md).
+
+Watching Karpenter place pods:
 
 ```bash
-kubectl -n monitoring port-forward svc/prescaling-exporter 9100 &
-curl -s localhost:9100/metrics | grep -v '^#'
-```
-
-Exporter unit tests (standard library only):
-
-```bash
-cd terraform/modules/prescaling/charts/prescaling-exporter && python3 -m unittest discover -s tests
+kubectl get nodes -L topology.kubernetes.io/zone,node.kubernetes.io/instance-type,karpenter.sh/capacity-type
+kubectl get nodeclaims
+kubectl -n kube-system logs deploy/karpenter -f
 ```
 
 ## Destroying
 
-Karpenter-launched EC2 instances and the app's EBS volumes are not in
-Terraform state. Remove the app first, then destroy the stacks in reverse
-order:
+Karpenter-launched EC2 instances and the apps' EBS volumes are not in
+Terraform state. Remove the apps first, then destroy in reverse order:
 
 ```bash
-kubectl delete -k manifests/pyapp   # PVCs/EBS volumes are deleted with it
+kubectl delete -k manifests/pyapp
 kubectl delete -k manifests/prescaling-demo
 kubectl get nodeclaims              # wait until empty (consolidation)
-cd terraform/stacks/platform && terraform destroy -var-file=../common.tfvars
-cd ../cluster                && terraform destroy -var-file=../common.tfvars
-cd ../network                && terraform destroy -var-file=../common.tfvars
+cd live/lab/us-east-1/dev
+terragrunt run-all destroy          # platform -> eks -> network
 ```
 
-## Cost note
+The account's state bucket (`_global/bootstrap`) is never destroyed.
 
-EKS control plane, NAT gateway and EC2 nodes are billed hourly. Destroy the
-`platform` and `cluster` stacks when not in use; the `network` stack costs
-nothing without the NAT gateway.
+**Cost.** The EKS control plane, NAT gateway and EC2 nodes are billed hourly.
+Destroy the clusters when not in use; the network costs nothing without the
+NAT gateway.
+
+## More
+
+- [docs/prescaling.md](docs/prescaling.md): how prescaling works and how to try it
+- [docs/releases.md](docs/releases.md): module releases and the exporter image
+- [docs/terraform-without-terragrunt.md](docs/terraform-without-terragrunt.md): the same layout in plain Terraform
+- [docs/roadmap.md](docs/roadmap.md): what the next version of the layout may change

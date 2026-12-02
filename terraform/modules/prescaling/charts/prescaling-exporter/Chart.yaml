@@ -1,6 +1,0 @@
-apiVersion: v2
-name: prescaling-exporter
-description: Exposes per-HPA prescaling floors as a Prometheus metric (consumed through prometheus-adapter).
-type: application
-version: 0.1.0
-appVersion: "0.1.0"

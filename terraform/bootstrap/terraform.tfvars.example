@@ -1,4 +1,0 @@
-# Copy to terraform.tfvars and fill in (terraform.tfvars is gitignored)
-aws_account_id = "000000000000"
-aws_region     = "us-east-1"
-project        = "platform-lab"

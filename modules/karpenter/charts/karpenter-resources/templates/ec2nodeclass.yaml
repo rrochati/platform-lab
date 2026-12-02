@@ -1,0 +1,28 @@
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  role: {{ required "nodeRoleName is required" .Values.nodeRoleName | quote }}
+  amiSelectorTerms:
+    - alias: al2023@latest
+  # Selected by ID, not by tag: the VPC can be shared by several clusters
+  subnetSelectorTerms:
+    {{- range required "subnetIds is required" .Values.subnetIds }}
+    - id: {{ . | quote }}
+    {{- end }}
+  securityGroupSelectorTerms:
+    {{- range required "securityGroupIds is required" .Values.securityGroupIds }}
+    - id: {{ . | quote }}
+    {{- end }}
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 20Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+  {{- with .Values.tags }}
+  tags:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}

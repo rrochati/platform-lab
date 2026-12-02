@@ -1,0 +1,56 @@
+# Static checks for the Terraform modules and the Terragrunt configuration.
+# Nothing here talks to AWS: modules are validated without a backend.
+name: terraform
+
+on:
+  pull_request:
+    paths:
+      - "modules/**"
+      - "live/**"
+      - ".terraform-version"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "modules/**"
+      - "live/**"
+      - ".terraform-version"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  modules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version_file: .terraform-version
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive modules
+
+      - name: terraform validate (every module)
+        run: |
+          set -euo pipefail
+          for dir in modules/*/; do
+            echo "::group::${dir}"
+            terraform -chdir="$dir" init -backend=false -input=false -no-color >/dev/null
+            terraform -chdir="$dir" validate -no-color
+            echo "::endgroup::"
+          done
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: helm lint (local charts)
+        run: |
+          helm lint modules/prescaling/charts/prescaling-exporter
+          helm lint modules/karpenter/charts/karpenter-resources \
+            --set nodeRoleName=r --set clusterName=c \
+            --set 'subnetIds={subnet-1}' --set 'securityGroupIds={sg-1}' --set 'zones={a}'

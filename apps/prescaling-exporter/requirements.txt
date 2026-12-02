@@ -1,0 +1,3 @@
+# Runtime dependencies. The exporter itself is standard library only;
+# tzdata provides the IANA database to zoneinfo on slim images.
+tzdata==2025.2

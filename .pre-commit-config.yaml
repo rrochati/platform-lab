@@ -1,0 +1,25 @@
+# pre-commit install   # once per clone
+# pre-commit run -a    # on demand
+# Hook versions: pre-commit autoupdate
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        exclude: ^modules/.*/charts/.*/templates/  # Helm templates aren't plain YAML
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.96.1
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+        files: ^modules/
+        args: [--hook-config=--retry-once-with-cleanup=true]
+      - id: terraform_tflint
+        files: ^modules/
+        args: [--args=--config=__GIT_WORKING_DIR__/.tflint.hcl]
+      - id: terragrunt_fmt
