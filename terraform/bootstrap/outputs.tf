@@ -9,10 +9,9 @@ output "lock_table_name" {
 }
 
 output "backend_hcl" {
-  description = "Paste into terraform/eks/backend.hcl."
+  description = "Paste into terraform/stacks/backend.hcl (each stack sets its own key)."
   value       = <<-EOT
     bucket         = "${aws_s3_bucket.tfstate.id}"
-    key            = "eks/terraform.tfstate"
     region         = "${var.aws_region}"
     dynamodb_table = "${aws_dynamodb_table.tf_locks.name}"
     encrypt        = true

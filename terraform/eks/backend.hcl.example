@@ -1,7 +1,0 @@
-# Copy to backend.hcl and fill in (backend.hcl is gitignored).
-# Get the values from: terraform -chdir=../bootstrap output -raw backend_hcl
-bucket         = "platform-lab-tfstate-000000000000-us-east-1"
-key            = "eks/terraform.tfstate"
-region         = "us-east-1"
-dynamodb_table = "platform-lab-tf-locks"
-encrypt        = true

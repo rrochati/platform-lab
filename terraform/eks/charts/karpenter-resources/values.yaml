@@ -1,8 +1,0 @@
-# Set by Terraform (terraform/eks/karpenter.tf)
-clusterName: ""
-nodeRoleName: ""
-zones: []
-capacityTypes: ["spot", "on-demand"]
-maxInstanceCpu: 4
-cpuLimit: 8
-tags: {}
