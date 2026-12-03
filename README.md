@@ -1,6 +1,6 @@
 # platform-lab
 
-An EKS platform built with Terraform modules and Terragrunt: VPC, EKS with a
+An EKS platform built with Terraform modules and Terragrunt: two VPCs, EKS with a
 small system node group, and optional add-ons (Karpenter, EBS CSI, Fluent Bit,
 and prescaling, which raises HPA floors before predictable traffic peaks).
 
@@ -8,7 +8,7 @@ and prescaling, which raises HPA floors before predictable traffic peaks).
 
 ```
 modules/                      # the "how": reusable Terraform, no providers, no backend
-├── network/                  # VPC, subnets, optional NAT gateway
+├── network/                  # VPC, private subnets, optional public subnets + NAT gateway
 ├── eks-cluster/              # control plane, core add-ons (pinned), system node group
 ├── platform-addons/          # composition of the optional add-ons below, one switch each
 ├── karpenter/                # IAM/SQS, controller, NodePool (charts/karpenter-resources)
@@ -25,10 +25,12 @@ live/                         # the "where": configuration only
 └── lab/                      # ACCOUNT  account.hcl, account.local.hcl (ID, gitignored)
     ├── _global/bootstrap/    #          the account's state bucket (local state)
     └── us-east-1/            # REGION   region.hcl
-        └── dev/              # ENV      env.hcl (VPC CIDR, NAT switch, modules_version)
-            ├── network/      #          unit: VPC shared by the env's clusters
+        └── dev/              # ENV      env.hcl (VPCs: CIDR, public subnets, NAT; modules_version)
+            ├── network/
+            │   ├── internal/ #          unit: VPC the env's clusters run in
+            │   └── external/ #          unit: edge VPC, no internet access yet
             └── clusters/
-                └── main/     # CLUSTER  cluster.hcl -> EKS cluster platform-lab-dev-main
+                └── media-app/# CLUSTER  cluster.hcl -> EKS cluster platform-lab-dev-media-app (vpc = "internal")
                     ├── eks/       # unit: control plane + system node group
                     └── platform/  # unit: add-on switches
 
@@ -44,7 +46,7 @@ most specific: `common.hcl` → `account.hcl` → `region.hcl` → `env.hcl` →
 `cluster.hcl` → the unit's own `inputs`.
 
 **Naming and tags.** Resources are named `<project>-<env>[-<cluster>]` (for
-example `platform-lab-dev-main`), because EKS clusters, IAM roles and log
+example `platform-lab-dev-media-app`), because EKS clusters, IAM roles and log
 groups are unique per account and region. Every resource gets the tags
 `Project`, `Environment`, `ManagedBy`, `TerraformPath` (the unit that created
 it) and, inside a cluster, `Cluster`.
@@ -102,7 +104,7 @@ lock their state with S3 native locking (`use_lockfile`). The unit has
 ## 4. Create the environment
 
 From the environment's directory, Terragrunt applies the units in dependency
-order (network → eks → platform):
+order (network/* → eks → platform):
 
 ```bash
 cd live/lab/us-east-1/dev
@@ -113,29 +115,39 @@ terragrunt run-all apply
 Or one unit at a time, from its directory:
 
 ```bash
-cd live/lab/us-east-1/dev/clusters/main/eks
+cd live/lab/us-east-1/dev/clusters/media-app/eks
 terragrunt apply
 ```
 
 Then point kubectl at the cluster:
 
 ```bash
-aws eks update-kubeconfig --region us-east-1 --name platform-lab-dev-main
+aws eks update-kubeconfig --region us-east-1 --name platform-lab-dev-media-app
 kubectl get nodes
 ```
 
-Timing: network ~2 minutes, eks ~15, platform ~5.
+Timing: each VPC ~2 minutes, eks ~15, platform ~5.
 
 ## What gets created
 
 | Unit | Resources |
 |---|---|
-| `network` | VPC with private /20 and public /24 subnets in `us-east-1a/b/c`; nodes in the public subnets unless the NAT gateway is on |
+| `network/internal` | VPC `platform-lab-dev-internal` (10.0.0.0/16) with private /20 and public /24 subnets in `us-east-1a/b/c`; nodes in the public subnets unless the NAT gateway is on |
+| `network/external` | VPC `platform-lab-dev-external` (10.1.0.0/16) with private /20 subnets only: no internet gateway, no NAT, not connected to `internal`. A placeholder for the future edge (ingress/egress) |
 | `eks` | EKS control plane with public + private API endpoint; core add-ons vpc-cni, kube-proxy, coredns, eks-pod-identity-agent; **system node group** of 1× `t4g.medium` (arm64) |
 | `platform` | Each behind a switch: **Karpenter** (one `NodePool`: arm64, Spot preferred, c/m/r/t families, ≤4 vCPU per node, 8 vCPU total cap); **EBS CSI** + default `gp3` StorageClass; **Fluent Bit** → CloudWatch Logs `/aws/eks/<cluster>/containers`; **prescaling** ([docs/prescaling.md](docs/prescaling.md)) |
 
-Karpenter picks the network's subnets and the cluster's node security group by
-ID, so the VPC can be shared by several clusters.
+Each cluster picks its VPC with `vpc` in `cluster.hcl`. Karpenter selects the
+VPC's subnets and the cluster's node security group by ID, so a VPC can be
+shared by several clusters. The CIDRs don't overlap, so the VPCs can be peered
+or attached to a transit gateway later.
+
+**A note on the names.** Today `internal` is the VPC that reaches the
+internet: its nodes run in public subnets so the lab doesn't pay for a NAT
+gateway, while `external` has no internet access at all. This flips once
+`external` becomes the real edge, with egress centralized through a transit
+gateway: `internal` then loses its public subnets and sends its traffic out
+through `external` (see [docs/roadmap.md](docs/roadmap.md)).
 
 **EKS add-on versions are pinned** in the modules and move with a module
 release. To test or roll back a single add-on on one cluster, override it in
@@ -154,9 +166,10 @@ at the level it belongs to:
 
 | File | Switch | Adds when `true` |
 |---|---|---|
-| `dev/env.hcl` | `enable_nat_gateway` | NAT gateway; nodes move to the private subnets |
-| `clusters/main/cluster.hcl` | `dedicated_system_nodes` | `CriticalAddonsOnly` taint on the system node group (use with Karpenter) |
-| `clusters/main/platform/terragrunt.hcl` | `enable_karpenter` | Karpenter, its NodePool, IAM roles and SQS queue |
+| `dev/env.hcl` (per VPC in `vpcs`) | `enable_public_subnets` | Public subnets and an internet gateway (off: no route to the internet) |
+| | `enable_nat_gateway` | NAT gateway; nodes move to the private subnets (needs public subnets) |
+| `clusters/media-app/cluster.hcl` | `dedicated_system_nodes` | `CriticalAddonsOnly` taint on the system node group (use with Karpenter) |
+| `clusters/media-app/platform/terragrunt.hcl` | `enable_karpenter` | Karpenter, its NodePool, IAM roles and SQS queue |
 | | `enable_ebs_csi` | EBS CSI add-on, its IAM role, default `gp3` StorageClass |
 | | `enable_fluent_bit` | Fluent Bit add-on, its IAM role, CloudWatch log group |
 | | `enable_prescaling` | metrics-server, Prometheus, prometheus-adapter, prescaling exporter |
@@ -166,7 +179,7 @@ system nodes on.
 
 - **NAT gateway**: without it, nodes run in the public subnets with public
   IPs. The node security group still blocks inbound traffic from the
-  internet. After changing `enable_nat_gateway`, apply `network` and then
+  internet. After changing `enable_nat_gateway`, apply that VPC's unit and then
   each cluster's `eks` unit (the system node group moves subnets).
 - **Karpenter and the taint go together.** With the taint and no Karpenter,
   workloads have nowhere to run; the platform unit warns when the two
@@ -227,14 +240,19 @@ kubectl delete -k manifests/pyapp
 kubectl delete -k manifests/prescaling-demo
 kubectl get nodeclaims              # wait until empty (consolidation)
 cd live/lab/us-east-1/dev
-terragrunt run-all destroy          # platform -> eks -> network
+terragrunt run-all destroy          # platform -> eks -> network/*
 ```
 
 The account's state bucket (`_global/bootstrap`) is never destroyed.
 
 **Cost.** The EKS control plane, NAT gateway and EC2 nodes are billed hourly.
-Destroy the clusters when not in use; the network costs nothing without the
-NAT gateway.
+Destroy the clusters when not in use; the VPCs cost nothing without the NAT
+gateway.
+
+If a destroy stops halfway (an orphaned ENI blocking a security group, for
+example), `run-all destroy` can fail on a unit that has state but no
+outputs. Destroy the remaining units one at a time instead, from the bottom
+up: `clusters/media-app/eks`, then `network/internal` and `network/external`.
 
 ## More
 

@@ -10,7 +10,7 @@ terraform {
 }
 
 dependency "network" {
-  config_path = "${local.ctx.env_dir}/network"
+  config_path = "${local.ctx.env_dir}/network/${local.ctx.cluster.vpc}"
 
   # Lets plan/validate run before the network exists
   mock_outputs = {

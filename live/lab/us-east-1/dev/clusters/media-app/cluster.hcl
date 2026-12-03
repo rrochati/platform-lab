@@ -1,6 +1,9 @@
-# Cluster "main" -> EKS cluster platform-lab-dev-main
+# Cluster "media-app" -> EKS cluster platform-lab-dev-media-app
 locals {
   kubernetes_version = "1.36"
+
+  # VPC the cluster runs in: a unit under <env>/network/
+  vpc = "internal"
 
   # EKS add-on versions are pinned in the modules (they move with a module
   # release). Override one here only to test or roll back a single add-on:

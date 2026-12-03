@@ -79,7 +79,7 @@ missing a replica costs more than an extra one.
 **How an event reaches the exporter.**
 
 1. Edit `prescaling_events` in
-   `live/lab/us-east-1/dev/clusters/main/platform/terragrunt.hcl` and run
+   `live/lab/us-east-1/dev/clusters/media-app/platform/terragrunt.hcl` and run
    `terragrunt apply` in that directory.
 2. Helm updates the `prescaling-events` ConfigMap in `monitoring`. This is the
    only object that changes.

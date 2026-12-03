@@ -2,6 +2,10 @@ output "vpc_id" {
   value = module.vpc.vpc_id
 }
 
+output "vpc_cidr" {
+  value = module.vpc.vpc_cidr_block
+}
+
 output "azs" {
   value = var.azs
 }
@@ -11,14 +15,20 @@ output "private_subnet_ids" {
 }
 
 output "public_subnet_ids" {
-  value = module.vpc.public_subnets
+  description = "Empty when enable_public_subnets is off."
+  value       = module.vpc.public_subnets
 }
 
 output "node_subnet_ids" {
-  description = "Where nodes should run: private subnets with NAT, public subnets without."
-  value       = var.enable_nat_gateway ? module.vpc.private_subnets : module.vpc.public_subnets
+  description = "Where nodes should run: public subnets when they exist and there is no NAT, private subnets otherwise."
+  value       = local.nodes_in_public ? module.vpc.public_subnets : module.vpc.private_subnets
+}
+
+output "internet_access" {
+  description = "Whether anything in this VPC can reach the internet (public subnets exist)."
+  value       = var.enable_public_subnets
 }
 
 output "nat_gateway_enabled" {
-  value = var.enable_nat_gateway
+  value = local.nat
 }

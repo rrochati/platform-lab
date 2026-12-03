@@ -1,7 +1,7 @@
 # Works out where a unit sits in the tree and loads its configuration:
 #
-#   live/<account>/<region>/<env>/<unit>                       e.g. dev/network
-#   live/<account>/<region>/<env>/clusters/<cluster>/<unit>    e.g. dev/clusters/main/eks
+#   live/<account>/<region>/<env>/<unit>[/<name>]              e.g. dev/network/internal
+#   live/<account>/<region>/<env>/clusters/<cluster>/<unit>    e.g. dev/clusters/media-app/eks
 #
 # Read by root.hcl and by the unit templates in _units/. It is built from the
 # unit's own directory (get_original_terragrunt_dir), so it resolves the same
@@ -28,7 +28,7 @@ locals {
 
   # --- Naming ---------------------------------------------------------------
   # EKS clusters, IAM roles and log groups are unique per account and region,
-  # so names carry the environment and the cluster: platform-lab-dev-main.
+  # so names carry the environment and the cluster: platform-lab-dev-media-app.
   name_prefix  = "${local.common.project}-${local.env.environment}"
   cluster_name = local.in_cluster ? "${local.name_prefix}-${local.parts[4]}" : null
 

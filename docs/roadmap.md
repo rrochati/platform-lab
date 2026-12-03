@@ -44,6 +44,23 @@ them from templates in a catalog. That is the native form of what
 `cluster.hcl`, `_units/` and `context.hcl` are gone or much smaller, and
 `docs/` describes the new flow.
 
+## Make `external` the edge VPC
+
+Today the names are inverted: `internal` reaches the internet (nodes in
+public subnets, no NAT, to keep the lab cheap) and `external` has no internet
+access. The target:
+
+- `external` gets the public subnets, the internet gateway and a NAT gateway
+  (or an egress firewall), and hosts the public load balancers.
+- A transit gateway connects the two VPCs; `internal` sends `0.0.0.0/0`
+  through it, so egress is centralized in `external`.
+- `internal` drops its public subnets (`enable_public_subnets = false`) and
+  its nodes move to the private subnets.
+
+The CIDRs (10.0.0.0/16 and 10.1.0.0/16) already don't overlap. A NAT gateway
+and transit gateway attachments are billed hourly, so this waits until the
+lab needs it.
+
 ## Also pending
 
 - Publish the first exporter image (`prescaling-exporter-v0.1.0`) and make

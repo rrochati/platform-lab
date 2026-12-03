@@ -10,7 +10,7 @@ variable "cidr" {
 }
 
 variable "azs" {
-  description = "Availability zones; one public and one private subnet each."
+  description = "Availability zones; one private subnet each, plus one public subnet when enabled."
   type        = list(string)
 
   validation {
@@ -19,8 +19,14 @@ variable "azs" {
   }
 }
 
+variable "enable_public_subnets" {
+  description = "Public subnets and an internet gateway. Off: private subnets only, no route to the internet (and no NAT)."
+  type        = bool
+  default     = true
+}
+
 variable "enable_nat_gateway" {
-  description = "NAT gateway for private-subnet egress (~$33/month + data). When off, nodes belong in the public subnets."
+  description = "NAT gateway for private-subnet egress (~$33/month + data). When off, nodes belong in the public subnets. Ignored without public subnets."
   type        = bool
   default     = false
 }
