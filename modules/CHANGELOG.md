@@ -7,7 +7,9 @@ All modules under `modules/` are released together as `modules-vX.Y.Z`
 
 Planned as `modules-v1.0.0`, the first tagged release.
 
-- `network`: VPC with public and private subnets per AZ, optional NAT gateway.
+- `network`: VPC with private subnets per AZ, optional public subnets and
+  internet gateway (`enable_public_subnets`), optional NAT gateway. New
+  outputs `vpc_cidr` and `internet_access`.
 - `eks-cluster`: EKS control plane, pinned core add-ons, system node group
   with optional `CriticalAddonsOnly` taint.
 - `platform-addons`: Karpenter, EBS CSI, Fluent Bit and prescaling behind

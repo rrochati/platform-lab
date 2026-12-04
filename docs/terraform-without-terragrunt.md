@@ -14,7 +14,7 @@ adding a tool is not an option.
 ## What a unit looks like
 
 Each leaf folder becomes a complete root module. Using the eks unit of
-`live/lab/us-east-1/dev/clusters/main/eks/` as an example, four files:
+`live/lab/us-east-1/dev/clusters/media-app/eks/` as an example, four files:
 
 `backend.tf`. The key must be written by hand and kept unique:
 
@@ -22,7 +22,7 @@ Each leaf folder becomes a complete root module. Using the eks unit of
 terraform {
   backend "s3" {
     bucket       = "platform-lab-tfstate-<account-id>-us-east-1"
-    key          = "lab/us-east-1/dev/clusters/main/eks/terraform.tfstate"
+    key          = "lab/us-east-1/dev/clusters/media-app/eks/terraform.tfstate"
     region       = "us-east-1"
     encrypt      = true
     use_lockfile = true
@@ -41,9 +41,9 @@ provider "aws" {
     tags = {
       Project       = "platform-lab"
       Environment   = "dev"
-      Cluster       = "platform-lab-dev-main"
+      Cluster       = "platform-lab-dev-media-app"
       ManagedBy     = "terraform"
-      TerraformPath = "live/lab/us-east-1/dev/clusters/main/eks"
+      TerraformPath = "live/lab/us-east-1/dev/clusters/media-app/eks"
     }
   }
 }
@@ -57,7 +57,7 @@ data "terraform_remote_state" "network" {
   backend = "s3"
   config = {
     bucket = "platform-lab-tfstate-<account-id>-us-east-1"
-    key    = "lab/us-east-1/dev/network/terraform.tfstate"
+    key    = "lab/us-east-1/dev/network/internal/terraform.tfstate"
     region = "us-east-1"
   }
 }
@@ -66,7 +66,7 @@ module "eks_cluster" {
   source = "../../../../../../../modules/eks-cluster"
   # prod: source = "git::https://github.com/rrochati/platform-lab.git//modules/eks-cluster?ref=modules-v1.0.0"
 
-  name                     = "platform-lab-dev-main"
+  name                     = "platform-lab-dev-media-app"
   kubernetes_version       = var.kubernetes_version
   vpc_id                   = data.terraform_remote_state.network.outputs.vpc_id
   control_plane_subnet_ids = data.terraform_remote_state.network.outputs.private_subnet_ids
@@ -88,8 +88,9 @@ providers configured from the eks unit's remote state.
 ## Running it
 
 ```bash
-cd live/lab/us-east-1/dev/network                && terraform init && terraform apply
-cd ../clusters/main/eks                          && terraform init && terraform apply
+cd live/lab/us-east-1/dev/network/internal       && terraform init && terraform apply
+cd ../external                                   && terraform init && terraform apply
+cd ../../clusters/media-app/eks                  && terraform init && terraform apply
 cd ../platform                                   && terraform init && terraform apply
 ```
 

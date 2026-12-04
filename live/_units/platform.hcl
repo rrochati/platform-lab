@@ -14,7 +14,7 @@ terraform {
 }
 
 dependency "network" {
-  config_path = "${local.ctx.env_dir}/network"
+  config_path = "${local.ctx.env_dir}/network/${local.ctx.cluster.vpc}"
 
   mock_outputs = {
     azs             = ["us-east-1a", "us-east-1b"]
