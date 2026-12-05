@@ -79,6 +79,13 @@ resource "aws_eks_addon" "fluent_bit" {
   preserve = false
 
   configuration_values = jsonencode({
+    # Every node, the tainted system node group included (Karpenter and the
+    # prescaling stack log there). The add-on's schema advertises this as
+    # its default, but the deployed DaemonSet ships without tolerations.
+    tolerations = [{
+      operator = "Exists"
+      effect   = "NoSchedule"
+    }]
     resources = {
       requests = { cpu = "50m", memory = "64Mi" }
       limits   = { memory = "128Mi" }

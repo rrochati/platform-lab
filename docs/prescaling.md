@@ -134,3 +134,54 @@ docker build -t prescaling-exporter:dev .
 The exporter's code, tests and Dockerfile live in `apps/prescaling-exporter`;
 its Helm chart in `modules/prescaling/charts/prescaling-exporter`. See
 [releases.md](releases.md) for how a new image is published.
+
+## Looking back at a window
+
+Kubernetes keeps events (the HPA's `SuccessfulRescale`) for about an hour,
+so a window you check later is read from Prometheus and CloudWatch instead.
+Prometheus, kube-state-metrics, the adapter and the exporter run on the
+on-demand system node (`run_on_system_nodes`), so a Spot interruption or a
+Karpenter consolidation doesn't wipe the history. Prometheus keeps 2 days,
+but has no volume, so a restart of its pod still does.
+
+**Graph: Prometheus UI.**
+
+```bash
+kubectl -n monitoring port-forward svc/prometheus-server 9090:80
+# open http://localhost:9090/query, set the range (e.g. 3h), "Graph" tab
+```
+
+| Query | Shows |
+|---|---|
+| `prescaling_min_replicas{hpa_name="web"}` | the floor the exporter asks for (0 outside the window) |
+| `kube_horizontalpodautoscaler_status_desired_replicas{horizontalpodautoscaler="web"}` | what the HPA decided |
+| `kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="web"}` | replicas it had |
+| `kube_deployment_status_replicas_available{deployment="web"}` | replicas Ready (lags while nodes launch) |
+| `prescaling_event_multiplier` | 1, or the multiplier of the active event |
+| `count(kube_node_info)` | nodes in the cluster (Karpenter scaling) |
+
+Put the first two on one graph to see the floor rise and the HPA follow,
+and the scale-down stabilization after it drops.
+
+**Logs: CloudWatch Logs** (with `enable_fluent_bit`). Container logs go to
+`/aws/eks/<cluster>/containers`, one stream per pod (`pod-...`). Karpenter's
+node launches and removals, in Logs Insights:
+
+```
+fields @timestamp, message, NodeClaim.name, `instance-type`, `capacity-type`
+| filter @logStream like /karpenter/
+| filter @message like /launched nodeclaim|registered nodeclaim|disrupting|deleted node/
+| sort @timestamp asc
+```
+
+Karpenter logs JSON, so Logs Insights gets its fields (`message`, `level`,
+`instance-type`...) directly; filtering on `@message` works for any pod.
+
+The exporter's log, for configuration errors (an invalid events file, an
+HPA annotation it couldn't parse):
+
+```
+fields @timestamp, @message
+| filter @logStream like /prescaling-exporter/
+| sort @timestamp asc
+```

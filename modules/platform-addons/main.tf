@@ -65,7 +65,8 @@ check "workloads_have_nodes" {
   }
 }
 
-# A t4g.medium holds 17 pods and the prescaling stack itself uses ~14
+# A t4g.medium holds 17 pods. The system pods plus the prescaling stack (pinned
+# there) and Fluent Bit already use ~13, so prescaled replicas need Karpenter.
 check "prescaling_needs_node_capacity" {
   assert {
     condition     = !var.enable_prescaling || var.enable_karpenter
