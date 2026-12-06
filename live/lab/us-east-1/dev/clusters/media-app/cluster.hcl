@@ -1,5 +1,10 @@
-# Cluster "media-app" -> EKS cluster platform-lab-dev-media-app
+# Set common variables for the cluster. Read by root.hcl (Cluster tag) and by
+# _envcommon/eks.hcl and _envcommon/platform.hcl.
 locals {
+  # EKS cluster name: <project>-<environment>-<cluster> = platform-lab-dev-media-app.
+  # Keep it equal to this folder's name.
+  cluster = "media-app"
+
   kubernetes_version = "1.36"
 
   # VPC the cluster runs in: a unit under <env>/network/

@@ -17,9 +17,8 @@ Each provider keeps its own hierarchy and its own `root.hcl`. Better done
 early: every state key contains the path, so a rename after real
 environments exist means moving their state objects (or re-importing).
 
-**Work:** rename the folder; update `context.hcl` (`live_dir`), the
-`find_in_parent_folders`/`get_repo_root` paths in units and templates, the
-CI path filters, and the docs. Fresh state, or copy each state object to its
+**Work:** rename the folder; update the `get_repo_root` paths in units
+and `_envcommon/`, the CI path filters, and the docs. Fresh state, or copy each state object to its
 new key before the first plan.
 
 ## Evaluate Terragrunt stacks
@@ -27,7 +26,7 @@ new key before the first plan.
 Recent Terragrunt versions add **stacks** (`terragrunt.stack.hcl`): a stack
 file declares the units of, for example, a cluster, and Terragrunt generates
 them from templates in a catalog. That is the native form of what
-`live/_units/` and `live/context.hcl` do by hand today.
+`live/_envcommon/` and the per-unit include boilerplate do today.
 
 **Before deciding:**
 
@@ -41,7 +40,7 @@ them from templates in a catalog. That is the native form of what
   separate catalog repository versioned like the modules.
 
 **Done when:** a cluster is declared by one stack file plus its
-`cluster.hcl`, `_units/` and `context.hcl` are gone or much smaller, and
+`cluster.hcl`, `_envcommon/` is gone or much smaller, and
 `docs/` describes the new flow.
 
 ## Make `external` the edge VPC
