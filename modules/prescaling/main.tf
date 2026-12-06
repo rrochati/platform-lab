@@ -28,13 +28,29 @@ locals {
   }
 }
 
+# The add-on's most recent version for the cluster's Kubernetes version, when
+# none is set
+data "aws_eks_cluster" "this" {
+  count = var.metrics_server_addon_version == null && var.install_metrics_server ? 1 : 0
+
+  name = var.cluster_name
+}
+
+data "aws_eks_addon_version" "latest" {
+  count = var.metrics_server_addon_version == null && var.install_metrics_server ? 1 : 0
+
+  addon_name         = "metrics-server"
+  kubernetes_version = data.aws_eks_cluster.this[0].version
+  most_recent        = true
+}
+
 # Resource metrics (CPU/memory) for the HPAs' reactive side
 resource "aws_eks_addon" "metrics_server" {
   count = var.install_metrics_server ? 1 : 0
 
   cluster_name  = var.cluster_name
   addon_name    = "metrics-server"
-  addon_version = var.metrics_server_addon_version
+  addon_version = var.metrics_server_addon_version != null ? var.metrics_server_addon_version : data.aws_eks_addon_version.latest[0].version
 
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"

@@ -1,9 +1,6 @@
+# Set common variables for the environment
 locals {
   environment = "dev"
-
-  # dev iterates on the modules in this checkout. Other environments pin a
-  # release, e.g. modules_version = "modules-v1.0.0" (docs/releases.md).
-  modules_version = "local"
 
   # One unit per VPC under network/<name>/. CIDRs must not overlap, so the
   # VPCs can be peered or attached to a transit gateway later.

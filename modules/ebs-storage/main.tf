@@ -31,10 +31,26 @@ resource "aws_iam_role_policy_attachment" "ebs_csi" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEBSCSIDriverPolicyV2"
 }
 
+# The add-on's most recent version for the cluster's Kubernetes version, when
+# none is set
+data "aws_eks_cluster" "this" {
+  count = var.addon_version == null ? 1 : 0
+
+  name = var.cluster_name
+}
+
+data "aws_eks_addon_version" "latest" {
+  count = var.addon_version == null ? 1 : 0
+
+  addon_name         = "aws-ebs-csi-driver"
+  kubernetes_version = data.aws_eks_cluster.this[0].version
+  most_recent        = true
+}
+
 resource "aws_eks_addon" "ebs_csi" {
   cluster_name  = var.cluster_name
   addon_name    = "aws-ebs-csi-driver"
-  addon_version = var.addon_version
+  addon_version = var.addon_version != null ? var.addon_version : data.aws_eks_addon_version.latest[0].version
 
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"

@@ -7,23 +7,27 @@ Terraform modules and the prescaling exporter image.
 
 ### How environments consume modules
 
-Each environment chooses where its units load modules from, in `env.hcl`:
+Each unit sets its module source in its own `terragrunt.hcl`, as in
+Gruntwork's example. `_envcommon/<component>.hcl` exposes both forms:
 
 ```hcl
-modules_version = "local"            # dev: the modules in this checkout
-modules_version = "modules-v1.2.0"   # staging, prod: a git tag
+terraform {
+  # dev: the modules in this checkout
+  source = include.envcommon.locals.local_source_url
+  # staging, prod: a git tag
+  # source = "${include.envcommon.locals.base_source_url}?ref=modules-v1.2.0"
+}
 ```
 
-`live/context.hcl` turns that into the unit's `terraform.source`:
-
-| `modules_version` | Source |
+| Local | Source |
 |---|---|
-| `local` | `<repo>/modules//network` |
-| `modules-v1.2.0` | `git::https://github.com/rrochati/platform-lab.git//modules/network?ref=modules-v1.2.0` |
+| `local_source_url` | `<repo>/modules//network` |
+| `base_source_url` + `?ref=modules-v1.2.0` | `git::https://github.com/rrochati/platform-lab.git//modules/network?ref=modules-v1.2.0` |
 
 Dev iterates on `main` (or a branch). Prod stays on a tag until someone moves
 it on purpose, so a module change reaches prod only through a reviewed edit
-to prod's `env.hcl`.
+to prod's units. Since the version is per unit, a release can also be
+promoted one unit at a time (network first, then eks, then platform).
 
 All modules are released together under one tag. They are versioned as a set
 because the units compose them (`platform-addons` calls `karpenter`,
@@ -40,8 +44,8 @@ Tags follow semantic versioning, `modules-vMAJOR.MINOR.PATCH`:
 | Backwards-compatible features | MINOR | new optional input, new add-on behind a switch |
 | Fixes with no interface change | PATCH | a bug in a chart template; a bumped add-on version |
 
-Bumping a pinned EKS add-on version is a PATCH (or MINOR for a large jump).
-It reaches prod only when prod moves to that tag.
+Kubernetes and EKS add-on versions are not part of a module release: each
+cluster sets them in its `cluster.hcl` and bumps them there.
 
 ### Cutting a release
 
@@ -55,8 +59,9 @@ It reaches prod only when prod moves to that tag.
    git push origin modules-v1.1.0
    ```
 
-4. Move an environment to it: set `modules_version` in its `env.hcl`, then
-   plan every unit before applying:
+4. Move an environment to it: change `?ref=` in each of its units'
+   `terragrunt.hcl` (`grep -rl "?ref=modules-v" live/<account>/<region>/<env>`),
+   then plan every unit before applying:
 
    ```bash
    cd live/<account>/<region>/<env>

@@ -11,6 +11,18 @@ repos:
         exclude: ^modules/.*/charts/.*/templates/  # Helm templates aren't plain YAML
       - id: check-merge-conflict
       - id: detect-private-key
+      - id: detect-aws-credentials
+        args: [--allow-missing-credentials]  # also passes on clones without ~/.aws
+
+  # Files that must never reach git, even with `git add -f` past .gitignore:
+  # state, the per-account ID file, and terragrunt --terragrunt-debug output.
+  - repo: local
+    hooks:
+      - id: forbid-local-terraform-files
+        name: forbid state, account.local.hcl and terragrunt debug files
+        language: fail
+        entry: "never commit these (state, account ID, resolved inputs); unstage them with git rm --cached"
+        files: (\.tfstate(\..*)?$|(^|/)account\.local\.hcl$|(^|/)terragrunt-debug\.tfvars\.json$)
 
   - repo: https://github.com/antonbabenko/pre-commit-terraform
     rev: v1.96.1

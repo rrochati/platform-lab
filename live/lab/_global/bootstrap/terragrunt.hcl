@@ -1,9 +1,9 @@
-# Creates this account's state bucket. It keeps LOCAL state (terraform.tfstate
+# Creates this account's state bucket. _global holds what has no region of its own. It keeps LOCAL state (terraform.tfstate
 # next to this file, gitignored) because it creates the backend every other
 # unit uses, so it doesn't include root.hcl. Apply once per account.
 
 locals {
-  common        = read_terragrunt_config("${get_repo_root()}/live/common.hcl").locals
+  common        = read_terragrunt_config(find_in_parent_folders("common.hcl")).locals
   account       = read_terragrunt_config(find_in_parent_folders("account.hcl")).locals
   account_local = read_terragrunt_config(find_in_parent_folders("account.local.hcl")).locals
 }
@@ -33,7 +33,7 @@ generate "provider_aws" {
   contents  = <<-EOF
     provider "aws" {
       region              = "${local.account.state_region}"
-      allowed_account_ids = ["${local.account_local.account_id}"]
+      allowed_account_ids = ["${local.account_local.aws_account_id}"]
 
       default_tags {
         tags = {
@@ -47,7 +47,7 @@ generate "provider_aws" {
 }
 
 inputs = {
-  aws_account_id = local.account_local.account_id
+  aws_account_id = local.account_local.aws_account_id
   aws_region     = local.account.state_region
   project        = local.common.project
 }

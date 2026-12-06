@@ -45,6 +45,28 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Offline only: validate/plan of a unit needs AWS (S3 backend, dependency
+  # outputs), so the units themselves are checked with credentials elsewhere.
+  live:
+    runs-on: ubuntu-latest
+    env:
+      TERRAGRUNT_VERSION: "0.58.8" # the version the repo is tested with (root.hcl: >= 0.58)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Terragrunt
+        run: |
+          set -euo pipefail
+          base="https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}"
+          mkdir -p "$HOME/bin" && cd "$HOME/bin"
+          curl -fsSLO "$base/terragrunt_linux_amd64"
+          curl -fsSL "$base/SHA256SUMS" | grep ' terragrunt_linux_amd64$' | sha256sum -c -
+          mv terragrunt_linux_amd64 terragrunt && chmod +x terragrunt
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: terragrunt hclfmt
+        run: terragrunt hclfmt --terragrunt-check --terragrunt-working-dir live
+
   helm:
     runs-on: ubuntu-latest
     steps:

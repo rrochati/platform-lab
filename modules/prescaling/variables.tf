@@ -3,10 +3,9 @@ variable "cluster_name" {
 }
 
 variable "metrics_server_addon_version" {
-  description = "metrics-server add-on version (pinned; compatible with Kubernetes 1.36)."
+  description = "metrics-server add-on version. null: the most recent version compatible with the cluster's Kubernetes version."
   type        = string
-  default     = "v0.9.1-eksbuild.2"
-  nullable    = false
+  default     = null
 }
 
 variable "install_metrics_server" {

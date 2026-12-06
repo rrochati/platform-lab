@@ -2,5 +2,5 @@
 # Every provider pins it with allowed_account_ids, so Terragrunt refuses to
 # run against any other account.
 locals {
-  account_id = "000000000000"
+  aws_account_id = "000000000000"
 }

@@ -4,12 +4,13 @@ variable "name" {
 }
 
 variable "kubernetes_version" {
-  description = "Kubernetes minor version for the control plane."
+  description = "Kubernetes <major>.<minor> for the control plane. null: the newest version in standard support, looked up at plan time (a later plan can then propose a control plane upgrade)."
   type        = string
+  default     = null
 }
 
 variable "addon_versions" {
-  description = "Overrides for the pinned core add-on versions (vpc-cni, eks-pod-identity-agent, kube-proxy, coredns)."
+  description = "Core add-on versions by add-on name (vpc-cni, eks-pod-identity-agent, kube-proxy, coredns); other keys are ignored. A missing add-on gets the most recent version compatible with kubernetes_version."
   type        = map(string)
   default     = {}
 }

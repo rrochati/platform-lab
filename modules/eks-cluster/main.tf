@@ -4,17 +4,28 @@
 
 data "aws_region" "current" {}
 
+# Kubernetes versions in standard support, for when kubernetes_version is unset
+data "aws_eks_cluster_versions" "standard" {
+  count = var.kubernetes_version == null ? 1 : 0
+
+  version_status = "STANDARD_SUPPORT"
+}
+
 locals {
-  # Pinned versions, compatible with the module's Kubernetes version. Bump
-  # them together with kubernetes_version (kube-proxy follows the minor):
-  #   aws eks describe-addon-versions --kubernetes-version <v> --addon-name <name>
-  default_addon_versions = {
-    vpc-cni                = "v1.23.3-eksbuild.2"
-    eks-pod-identity-agent = "v1.5.0-eksbuild.3"
-    kube-proxy             = "v1.36.0-eksbuild.65"
-    coredns                = "v1.14.7-eksbuild.35"
+  # Newest version in standard support. Versions are compared numerically
+  # ("1.9" < "1.37"): pad major and minor, sort, take the last.
+  standard_versions = var.kubernetes_version == null ? {
+    for v in data.aws_eks_cluster_versions.standard[0].cluster_versions[*].cluster_version :
+    format("%04d.%04d", split(".", v)[0], split(".", v)[1]) => v
+  } : {}
+  kubernetes_version = coalesce(var.kubernetes_version, try(local.standard_versions[reverse(sort(keys(local.standard_versions)))[0]], null))
+
+  # Core add-ons: a version from var.addon_versions, or (null) the most recent
+  # one compatible with kubernetes_version, which the EKS module looks up.
+  core_addon_versions = {
+    for name in ["vpc-cni", "eks-pod-identity-agent", "kube-proxy", "coredns"] :
+    name => lookup(var.addon_versions, name, null)
   }
-  addon_versions = merge(local.default_addon_versions, var.addon_versions)
 }
 
 module "eks" {
@@ -22,7 +33,7 @@ module "eks" {
   version = "~> 21.0"
 
   name               = var.name
-  kubernetes_version = var.kubernetes_version
+  kubernetes_version = local.kubernetes_version
 
   endpoint_public_access       = var.endpoint_public_access
   endpoint_public_access_cidrs = var.endpoint_public_access_cidrs
@@ -39,18 +50,18 @@ module "eks" {
   # Core add-ons only; every cluster needs them
   addons = {
     vpc-cni = {
-      addon_version  = local.addon_versions["vpc-cni"]
+      addon_version  = local.core_addon_versions["vpc-cni"]
       before_compute = true
     }
     eks-pod-identity-agent = {
-      addon_version  = local.addon_versions["eks-pod-identity-agent"]
+      addon_version  = local.core_addon_versions["eks-pod-identity-agent"]
       before_compute = true
     }
     kube-proxy = {
-      addon_version = local.addon_versions["kube-proxy"]
+      addon_version = local.core_addon_versions["kube-proxy"]
     }
     coredns = {
-      addon_version = local.addon_versions["coredns"]
+      addon_version = local.core_addon_versions["coredns"]
     }
   }
 

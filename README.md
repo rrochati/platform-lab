@@ -9,7 +9,7 @@ and prescaling, which raises HPA floors before predictable traffic peaks).
 ```
 modules/                      # the "how": reusable Terraform, no providers, no backend
 ├── network/                  # VPC, private subnets, optional public subnets + NAT gateway
-├── eks-cluster/              # control plane, core add-ons (pinned), system node group
+├── eks-cluster/              # control plane, core add-ons, system node group
 ├── platform-addons/          # composition of the optional add-ons below, one switch each
 ├── karpenter/                # IAM/SQS, controller, NodePool (charts/karpenter-resources)
 ├── ebs-storage/              # EBS CSI add-on + Pod Identity role, gp3 StorageClass
@@ -19,13 +19,12 @@ modules/                      # the "how": reusable Terraform, no providers, no 
 
 live/                         # the "where": configuration only
 ├── root.hcl                  # S3 backend (key = unit path) and AWS provider for every unit
-├── context.hcl               # works out account/region/env/cluster from a unit's path
 ├── common.hcl                # project-wide settings
-├── _units/                   # unit templates: network.hcl, eks.hcl, platform.hcl
+├── _envcommon/               # per-component config shared by every env: network.hcl, eks.hcl, platform.hcl
 └── lab/                      # ACCOUNT  account.hcl, account.local.hcl (ID, gitignored)
     ├── _global/bootstrap/    #          the account's state bucket (local state)
     └── us-east-1/            # REGION   region.hcl
-        └── dev/              # ENV      env.hcl (VPCs: CIDR, public subnets, NAT; modules_version)
+        └── dev/              # ENV      env.hcl (VPCs: CIDR, public subnets, NAT)
             ├── network/
             │   ├── internal/ #          unit: VPC the env's clusters run in
             │   └── external/ #          unit: edge VPC, no internet access yet
@@ -40,10 +39,22 @@ docs/                         # prescaling, releases, plain-Terraform alternativ
 .github/workflows/            # module checks; exporter tests + image build
 ```
 
-Each unit has its own state, and units read each other's outputs through
-Terragrunt `dependency` blocks. Settings cascade from the most general to the
-most specific: `common.hcl` → `account.hcl` → `region.hcl` → `env.hcl` →
-`cluster.hcl` → the unit's own `inputs`.
+The layout follows Gruntwork's
+[terragrunt-infrastructure-live-example](https://github.com/gruntwork-io/terragrunt-infrastructure-live-example):
+
+- Each folder with a `terragrunt.hcl` is a **unit**, with its own state.
+  Units read each other's outputs through Terragrunt `dependency` blocks.
+- Each level has a variables file: `common.hcl` → `account.hcl` →
+  `region.hcl` → `env.hcl` → `cluster.hcl`. Configuration reads them with
+  `find_in_parent_folders("<level>.hcl")`.
+- A unit's `terragrunt.hcl` includes `root.hcl` (backend and provider) and
+  `_envcommon/<component>.hcl` (module inputs and dependencies, the same in
+  every environment). It sets the module version itself and may override
+  `inputs`.
+
+Two additions to Gruntwork's example: `common.hcl` for project-wide settings,
+and a `clusters/<cluster>/` level with `cluster.hcl`, so an environment can
+run several clusters.
 
 **Naming and tags.** Resources are named `<project>-<env>[-<cluster>]` (for
 example `platform-lab-dev-media-app`), because EKS clusters, IAM roles and log
@@ -63,7 +74,7 @@ it) and, inside a cluster, `Cluster`.
 The account ID stays out of git:
 
 ```bash
-cp live/lab/account.local.hcl.example live/lab/account.local.hcl   # set account_id
+cp live/lab/account.local.hcl.example live/lab/account.local.hcl   # set aws_account_id
 ```
 
 Every AWS provider sets `allowed_account_ids`, so Terragrunt refuses to run
@@ -149,13 +160,18 @@ gateway, while `external` has no internet access at all. This flips once
 gateway: `internal` then loses its public subnets and sends its traffic out
 through `external` (see [docs/roadmap.md](docs/roadmap.md)).
 
-**EKS add-on versions are pinned** in the modules and move with a module
-release. To test or roll back a single add-on on one cluster, override it in
-`cluster.hcl` (`addon_versions = { coredns = "v1.14.7-eksbuild.28" }`). List
-the versions for a Kubernetes release with:
+**Kubernetes and EKS add-on versions are set per cluster**, in
+`cluster.hcl` (`kubernetes_version` and the `addon_versions` map, core and
+optional add-ons together). Anything left out gets the most recent version,
+looked up at plan time: Kubernetes, the newest in standard support; an
+add-on, the newest compatible with the cluster's Kubernetes version. An
+unpinned version moves on its own, so a later plan can propose an upgrade
+(the control plane one minor at a time); pin everything outside dev. List the
+versions with:
 
 ```bash
-aws eks describe-addon-versions --kubernetes-version 1.36 --addon-name coredns \
+aws eks describe-cluster-versions --query 'clusterVersions[].[clusterVersion,versionStatus]'
+aws eks describe-addon-versions --kubernetes-version 1.37 --addon-name coredns \
   --query 'addons[0].addonVersions[].addonVersion'
 ```
 
@@ -200,14 +216,14 @@ Adding something means adding a folder; no Terraform changes:
 
 | To add | Create |
 |---|---|
-| A cluster in dev | `live/lab/us-east-1/dev/clusters/<name>/` (copy `main/`, edit `cluster.hcl`) |
-| An environment | `live/lab/us-east-1/<env>/` with its own `env.hcl` and a different `vpc_cidr` |
+| A cluster in dev | `live/lab/us-east-1/dev/clusters/<name>/` (copy `media-app/`, set `cluster = "<name>"` in `cluster.hcl`) |
+| An environment | `live/lab/us-east-1/<env>/` with its own `env.hcl` and non-overlapping VPC CIDRs |
 | A region | `live/lab/<region>/region.hcl` and its environments |
 | An account | `live/<account>/account.hcl`, `account.local.hcl`, `_global/bootstrap`, then its regions |
 
-Environments other than dev should pin a module release in `env.hcl`
-(`modules_version = "modules-v1.0.0"`) instead of using the local checkout.
-See [docs/releases.md](docs/releases.md).
+Units outside dev should pin a module release in their `terragrunt.hcl`
+(`source = "${include.envcommon.locals.base_source_url}?ref=modules-v1.0.0"`)
+instead of using the local checkout. See [docs/releases.md](docs/releases.md).
 
 ## Demo apps
 
