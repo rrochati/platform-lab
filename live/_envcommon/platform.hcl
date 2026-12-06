@@ -104,7 +104,7 @@ inputs = {
   node_subnet_ids         = dependency.network.outputs.node_subnet_ids
   node_security_group_ids = [dependency.eks.outputs.node_security_group_id]
   zones                   = dependency.network.outputs.azs
-  addon_versions          = local.cluster.addon_versions
+  addon_versions          = try(local.cluster.addon_versions, {}) # unset: most recent
 
   # Default tags come from the provider; Karpenter also needs them for the
   # EC2 instances it launches.

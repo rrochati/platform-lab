@@ -3,10 +3,9 @@ variable "cluster_name" {
 }
 
 variable "addon_version" {
-  description = "fluent-bit add-on version (pinned; compatible with Kubernetes 1.36)."
+  description = "fluent-bit add-on version. null: the most recent version compatible with the cluster's Kubernetes version."
   type        = string
-  default     = "v5.2.0-eksbuild.1"
-  nullable    = false
+  default     = null
 }
 
 variable "log_retention_days" {

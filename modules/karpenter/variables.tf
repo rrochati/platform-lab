@@ -28,9 +28,9 @@ variable "zones" {
 }
 
 variable "chart_version" {
-  description = "Karpenter Helm chart version (1.14.x is the LTS line supporting Kubernetes 1.36)."
+  description = "Karpenter Helm chart version (1.15.x supports Kubernetes up to 1.37)."
   type        = string
-  default     = "1.14.3"
+  default     = "1.15.3"
 }
 
 variable "capacity_types" {

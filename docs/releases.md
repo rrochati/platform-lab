@@ -44,8 +44,8 @@ Tags follow semantic versioning, `modules-vMAJOR.MINOR.PATCH`:
 | Backwards-compatible features | MINOR | new optional input, new add-on behind a switch |
 | Fixes with no interface change | PATCH | a bug in a chart template; a bumped add-on version |
 
-Bumping a pinned EKS add-on version is a PATCH (or MINOR for a large jump).
-It reaches prod only when prod moves to that tag.
+Kubernetes and EKS add-on versions are not part of a module release: each
+cluster sets them in its `cluster.hcl` and bumps them there.
 
 ### Cutting a release
 

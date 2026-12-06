@@ -9,7 +9,7 @@ and prescaling, which raises HPA floors before predictable traffic peaks).
 ```
 modules/                      # the "how": reusable Terraform, no providers, no backend
 ├── network/                  # VPC, private subnets, optional public subnets + NAT gateway
-├── eks-cluster/              # control plane, core add-ons (pinned), system node group
+├── eks-cluster/              # control plane, core add-ons, system node group
 ├── platform-addons/          # composition of the optional add-ons below, one switch each
 ├── karpenter/                # IAM/SQS, controller, NodePool (charts/karpenter-resources)
 ├── ebs-storage/              # EBS CSI add-on + Pod Identity role, gp3 StorageClass
@@ -160,13 +160,18 @@ gateway, while `external` has no internet access at all. This flips once
 gateway: `internal` then loses its public subnets and sends its traffic out
 through `external` (see [docs/roadmap.md](docs/roadmap.md)).
 
-**EKS add-on versions are pinned** in the modules and move with a module
-release. To test or roll back a single add-on on one cluster, override it in
-`cluster.hcl` (`addon_versions = { coredns = "v1.14.7-eksbuild.28" }`). List
-the versions for a Kubernetes release with:
+**Kubernetes and EKS add-on versions are set per cluster**, in
+`cluster.hcl` (`kubernetes_version` and the `addon_versions` map, core and
+optional add-ons together). Anything left out gets the most recent version,
+looked up at plan time: Kubernetes, the newest in standard support; an
+add-on, the newest compatible with the cluster's Kubernetes version. An
+unpinned version moves on its own, so a later plan can propose an upgrade
+(the control plane one minor at a time); pin everything outside dev. List the
+versions with:
 
 ```bash
-aws eks describe-addon-versions --kubernetes-version 1.36 --addon-name coredns \
+aws eks describe-cluster-versions --query 'clusterVersions[].[clusterVersion,versionStatus]'
+aws eks describe-addon-versions --kubernetes-version 1.37 --addon-name coredns \
   --query 'addons[0].addonVersions[].addonVersion'
 ```
 

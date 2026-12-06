@@ -3,10 +3,9 @@ variable "cluster_name" {
 }
 
 variable "addon_version" {
-  description = "aws-ebs-csi-driver add-on version (pinned; compatible with Kubernetes 1.36)."
+  description = "aws-ebs-csi-driver add-on version. null: the most recent version compatible with the cluster's Kubernetes version."
   type        = string
-  default     = "v1.69.0-eksbuild.1"
-  nullable    = false
+  default     = null
 }
 
 variable "default_storage_class" {

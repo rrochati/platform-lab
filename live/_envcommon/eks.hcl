@@ -37,9 +37,10 @@ dependency "network" {
 # MODULE PARAMETERS
 # ---------------------------------------------------------------------------------------------------------------------
 inputs = {
-  name               = local.cluster_name
-  kubernetes_version = local.cluster.kubernetes_version
-  addon_versions     = local.cluster.addon_versions
+  name = local.cluster_name
+  # Optional in cluster.hcl: unset means the most recent version
+  kubernetes_version = try(local.cluster.kubernetes_version, null)
+  addon_versions     = try(local.cluster.addon_versions, {})
 
   vpc_id                   = dependency.network.outputs.vpc_id
   control_plane_subnet_ids = dependency.network.outputs.private_subnet_ids

@@ -5,7 +5,7 @@ variable "cluster_name" {
 }
 
 variable "addon_versions" {
-  description = "Overrides for the pinned add-on versions (aws-ebs-csi-driver, fluent-bit, metrics-server); the defaults live in each module."
+  description = "Add-on versions by add-on name (aws-ebs-csi-driver, fluent-bit, metrics-server); other keys are ignored. A missing add-on gets the most recent version compatible with the cluster."
   type        = map(string)
   default     = {}
 }
@@ -66,9 +66,9 @@ variable "enable_prescaling" {
 # --- Karpenter --------------------------------------------------------------
 
 variable "karpenter_version" {
-  description = "Karpenter Helm chart version."
+  description = "Karpenter Helm chart version (1.15.x supports Kubernetes up to 1.37)."
   type        = string
-  default     = "1.14.3"
+  default     = "1.15.3"
 }
 
 variable "karpenter_capacity_types" {
