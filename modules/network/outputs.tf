@@ -32,3 +32,8 @@ output "internet_access" {
 output "nat_gateway_enabled" {
   value = local.nat
 }
+
+output "s3_gateway_endpoint_id" {
+  description = "For aws:SourceVpce conditions in bucket policies. null when the endpoint is off."
+  value       = try(aws_vpc_endpoint.s3[0].id, null)
+}

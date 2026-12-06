@@ -48,3 +48,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "enable_s3_gateway_endpoint" {
+  description = "S3 gateway VPC endpoint on every route table (no hourly or data charge)."
+  type        = bool
+  default     = false
+}

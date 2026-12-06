@@ -15,6 +15,9 @@ locals {
       enable_public_subnets = true
       enable_nat_gateway    = false
       single_nat_gateway    = true
+
+      # Free: S3 traffic (app buckets, image layers) stays off the internet
+      enable_s3_gateway_endpoint = true
     }
 
     # Edge VPC, in name only for now: private subnets, no internet gateway,
