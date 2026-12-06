@@ -12,6 +12,20 @@
 
 locals {
   prometheus_url = "http://prometheus-server.${var.namespace}.svc"
+
+  # The whole chain that feeds the HPAs, plus kube-state-metrics, runs on
+  # the on-demand system node group (label role=system from the eks-cluster
+  # module), tolerating its CriticalAddonsOnly taint. Off Spot, so a node
+  # consolidation or interruption doesn't drop the prescaling metric or
+  # Prometheus's history (it has no persistent volume).
+  scheduling = {
+    nodeSelector = var.run_on_system_nodes ? { role = "system" } : {}
+    tolerations = var.run_on_system_nodes ? [{
+      key      = "CriticalAddonsOnly"
+      operator = "Exists"
+      effect   = "NoSchedule"
+    }] : []
+  }
 }
 
 # Resource metrics (CPU/memory) for the HPAs' reactive side
@@ -39,13 +53,15 @@ resource "helm_release" "prometheus" {
   wait             = true
 
   values = [yamlencode({
-    # Only the server: this Prometheus exists to feed prometheus-adapter
+    # The server feeds prometheus-adapter. kube-state-metrics adds the HPA
+    # and Deployment replica series, to graph a prescaling window afterwards
+    # (kube_horizontalpodautoscaler_status_desired_replicas and friends).
     alertmanager             = { enabled = false }
-    kube-state-metrics       = { enabled = false }
+    kube-state-metrics       = merge({ enabled = true }, local.scheduling)
     prometheus-node-exporter = { enabled = false }
     prometheus-pushgateway   = { enabled = false }
 
-    server = {
+    server = merge(local.scheduling, {
       # Metrics are rebuilt within a scrape after a restart, no EBS volume needed
       persistentVolume = { enabled = false }
       retention        = "2d"
@@ -53,7 +69,7 @@ resource "helm_release" "prometheus" {
         requests = { cpu = "100m", memory = "256Mi" }
         limits   = { memory = "512Mi" }
       }
-    }
+    })
 
     # Scrape the exporter directly through its Service, faster than the
     # 1m default so a window start reaches the HPA quickly.
@@ -75,7 +91,7 @@ resource "helm_release" "prometheus_adapter" {
   version    = var.prometheus_adapter_chart_version
   wait       = true
 
-  values = [yamlencode({
+  values = [yamlencode(merge(local.scheduling, {
     prometheus = {
       url  = local.prometheus_url
       port = 80
@@ -106,7 +122,7 @@ resource "helm_release" "prometheus_adapter" {
       requests = { cpu = "20m", memory = "64Mi" }
       limits   = { memory = "128Mi" }
     }
-  })]
+  }))]
 
   depends_on = [helm_release.prometheus]
 }
@@ -117,14 +133,14 @@ resource "helm_release" "prescaling_exporter" {
   chart     = "${path.module}/charts/prescaling-exporter"
   wait      = true
 
-  values = [yamlencode({
+  values = [yamlencode(merge(local.scheduling, {
     image = {
       repository = var.exporter_image_repository
       tag        = var.exporter_image_tag
     }
     timezone = var.timezone
     events   = var.events
-  })]
+  }))]
 
   depends_on = [helm_release.prometheus]
 }

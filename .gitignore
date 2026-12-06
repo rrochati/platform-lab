@@ -28,3 +28,4 @@ apply.log
 # Python
 __pycache__/
 *.pyc
+.snapshots/

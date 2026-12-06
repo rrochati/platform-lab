@@ -15,6 +15,12 @@ variable "install_metrics_server" {
   default     = true
 }
 
+variable "run_on_system_nodes" {
+  description = "Run Prometheus, kube-state-metrics, prometheus-adapter and the exporter on the system node group (label role=system, CriticalAddonsOnly toleration) instead of Karpenter Spot nodes."
+  type        = bool
+  default     = true
+}
+
 variable "namespace" {
   description = "Namespace for Prometheus, prometheus-adapter and the exporter."
   type        = string

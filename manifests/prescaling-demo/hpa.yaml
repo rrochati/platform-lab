@@ -3,11 +3,11 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: web
   annotations:
-    # At least 6 replicas every day 19:30-23:30 (exporter's timezone,
+    # At least 6 replicas every day 20:00-21:30 (exporter's timezone,
     # Terraform var prescaling_timezone). Special events multiply the 6.
     prescaling.platform-lab.io/min-replicas: "6"
-    prescaling.platform-lab.io/start: "19:30"
-    prescaling.platform-lab.io/end: "23:30"
+    prescaling.platform-lab.io/start: "20:00"
+    prescaling.platform-lab.io/end: "21:30"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1

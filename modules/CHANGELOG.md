@@ -20,5 +20,10 @@ Planned as `modules-v1.0.0`, the first tagged release.
   (no `most_recent`).
 - `prescaling`: exporter runs from a container image instead of a script in a
   ConfigMap.
+- `prescaling`: kube-state-metrics enabled; Prometheus, kube-state-metrics,
+  adapter and exporter pinned to the system node group
+  (`run_on_system_nodes`, default true).
+- `logging`: Fluent Bit tolerates `NoSchedule` taints, so it also runs on the
+  tainted system node group.
 - `state-backend`: S3 state bucket (and the legacy DynamoDB lock table, unused
   since units lock with `use_lockfile`).
