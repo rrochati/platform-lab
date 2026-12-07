@@ -34,4 +34,6 @@ inputs = {
   enable_public_subnets = local.vpc.enable_public_subnets
   enable_nat_gateway    = local.vpc.enable_nat_gateway
   single_nat_gateway    = local.vpc.single_nat_gateway
+
+  enable_s3_gateway_endpoint = try(local.vpc.enable_s3_gateway_endpoint, false)
 }

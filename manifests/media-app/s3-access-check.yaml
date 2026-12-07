@@ -1,0 +1,77 @@
+# Checks the media-app role from inside the cluster: listing and reading
+# published/ must work; writing, and anything outside published/, must be
+# denied. Needs the bucket name in a ConfigMap
+# (it contains the account ID, so it stays out of git):
+#
+#   kubectl -n media-app create configmap media-bucket --from-literal=name=<bucket>
+#
+# Result: kubectl -n media-app logs job/s3-access-check
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: s3-access-check
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      serviceAccountName: media-app
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: public.ecr.aws/aws-cli/aws-cli:2.27.50
+          env:
+            - name: BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: media-bucket
+                  key: name
+            - name: HOME
+              value: /tmp
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              fail=0
+              # $1: description, $2...: command that must fail with AccessDenied
+              denied() {
+                what=$1; shift
+                if "$@" >/dev/null 2>/tmp/err; then
+                  echo "UNEXPECTED: $what succeeded"; fail=1
+                elif grep -q AccessDenied /tmp/err; then
+                  echo "$what: denied, as expected"
+                else
+                  cat /tmp/err; fail=1
+                fi
+              }
+              echo "== identity"
+              aws sts get-caller-identity --query Arn --output text || fail=1
+              echo "== published/ (allowed: list and read)"
+              aws s3 ls "s3://$BUCKET/published/" --recursive > /tmp/ls || fail=1
+              head -20 /tmp/ls
+              key=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix published/ --max-keys 1 --query 'Contents[0].Key' --output text)
+              if [ "$key" != "None" ]; then
+                aws s3 cp "s3://$BUCKET/$key" /tmp/object || fail=1
+                head -c 200 /tmp/object; echo
+              else
+                echo "published/ is empty, nothing to read"
+              fi
+              echo "== everything else (must be denied)"
+              denied "write to published/" sh -c "echo test | aws s3 cp - s3://$BUCKET/published/s3-access-check.txt"
+              denied "list incoming/" aws s3 ls "s3://$BUCKET/incoming/"
+              denied "list the bucket root" aws s3 ls "s3://$BUCKET/"
+              denied "read incoming/" aws s3api get-object --bucket "$BUCKET" --key incoming/any /tmp/x
+              [ "$fail" = 0 ] && echo "RESULT: OK" || echo "RESULT: FAILED"
+              exit $fail
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

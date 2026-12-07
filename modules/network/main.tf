@@ -54,3 +54,22 @@ module "vpc" {
 
   tags = var.tags
 }
+
+# S3 gateway endpoint: free, keeps S3 traffic (app buckets, ECR image layers)
+# inside the AWS network, and lets bucket policies require it with
+# aws:SourceVpce. Attached to every route table, public ones included, since
+# nodes run in the public subnets when there is no NAT. The endpoint policy
+# stays at its default (full access): ECR serves image layers from AWS-owned
+# buckets, so a stricter policy would break image pulls.
+resource "aws_vpc_endpoint" "s3" {
+  count = var.enable_s3_gateway_endpoint ? 1 : 0
+
+  vpc_id            = module.vpc.vpc_id
+  service_name      = "com.amazonaws.${data.aws_region.current.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = concat(module.vpc.private_route_table_ids, module.vpc.public_route_table_ids)
+
+  tags = merge(var.tags, { Name = "${var.name}-s3" })
+}
+
+data "aws_region" "current" {}
